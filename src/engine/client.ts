@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { AnnotKind, PageImage, StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { AnnotKind, OcrWord, PageImage, StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -108,9 +108,9 @@ export class Engine {
     return this.call<void>({ op: 'close', docId });
   }
 
-  /** scale 1.0 = 72 DPI. */
-  render(index: number, scale: number): Promise<ImageBitmap> {
-    return this.doc<ImageBitmap>({ op: 'render', index, scale });
+  /** scale 1.0 = 72 DPI. `contentOnly` leaves out annotations and form fields. */
+  render(index: number, scale: number, contentOnly = false): Promise<ImageBitmap> {
+    return this.doc<ImageBitmap>({ op: 'render', index, scale, contentOnly });
   }
 
   search(query: string, caseSensitive = false, limit = SEARCH_LIMIT): Promise<SearchResult> {
@@ -243,6 +243,16 @@ export class Engine {
 
   linkRestore(id: string): Promise<void> {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
+  }
+
+  /** Adds recognised words to a page as invisible, searchable text. */
+  addTextLayer(page: number, words: OcrWord[]): Promise<void> {
+    return this.doc<void>({ op: 'addTextLayer', page, words });
+  }
+
+  /** A page's text, in reading order as PDFium extracts it. */
+  pageText(page: number): Promise<string> {
+    return this.doc<string>({ op: 'pageText', page });
   }
 
   /** Images drawn in a page's content. */

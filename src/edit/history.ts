@@ -54,6 +54,11 @@ export class History {
     this.markCleanAt(this.position);
   }
 
+  /** Marks the document as never saved (e.g. built from images): dirty until saved. */
+  markUnsaved(): void {
+    this.markCleanAt(-1);
+  }
+
   /** The current point in history, for `markCleanAt` once a save really completes. */
   checkpoint(): number {
     return this.position;

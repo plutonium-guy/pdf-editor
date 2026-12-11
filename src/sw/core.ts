@@ -40,9 +40,10 @@ export async function respond(req: Request, caches: CacheStorage, cacheName: str
   const url = req.url.split('#')[0];
   const hit = await cache.match(url);
   if (hit) return hit;
-  // Fonts are fetched on first use (not precached, to keep first load small); keep them for
-  // offline use. Nothing else is cached at runtime, never document data.
-  if (url.startsWith(base + 'fonts/') && /\.(ttf|json)$/.test(url)) {
+  // Fonts and the OCR engine are fetched on first use (not precached, to keep first load
+  // small); keep them for offline use. Nothing else is cached at runtime, never document data.
+  const lazy = (url.startsWith(base + 'fonts/') && /\.(ttf|json)$/.test(url)) || (url.startsWith(base + 'ocr/') && /\.(js|wasm|gz)$/.test(url));
+  if (lazy) {
     const res = await fetchFn(req);
     if (res.ok) await cache.put(url, res.clone());
     return res;

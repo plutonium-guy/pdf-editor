@@ -29,6 +29,8 @@
   },
   "dependencies": {
     "@neslinesli93/qpdf-wasm": "^0.3.1",
-    "pdf-lib": "^1.17.1"
+    "@tesseract.js-data/eng": "^1.0.0",
+    "pdf-lib": "^1.17.1",
+    "tesseract.js": "^7.0.0"
   }
 }

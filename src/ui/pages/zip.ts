@@ -71,3 +71,58 @@ export function zipStore(files: { name: string; bytes: Uint8Array }[]): Uint8Arr
   v.setUint32(p + 16, central, true);
   return out;
 }
+
+/**
+ * Same archive as `zipStore`, assembled from Blobs: entry data is never copied into one big
+ * buffer, so the browser can keep large exports out of memory. `crc` and `size` are the
+ * caller's (computed while the data was at hand).
+ */
+export function zipBlobs(files: { name: string; blob: Blob; size: number; crc: number }[]): Blob {
+  const enc = new TextEncoder();
+  const parts: BlobPart[] = [];
+  const central: Uint8Array<ArrayBuffer>[] = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    if (offset + 30 + name.length + f.size > 0xffffffff) throw new Error('The archive would be larger than 4 GB: export fewer pages at a time.');
+    const local = new Uint8Array(30 + name.length);
+    const v = new DataView(local.buffer);
+    v.setUint32(0, 0x04034b50, true);
+    v.setUint16(4, 20, true);
+    v.setUint16(6, UTF8, true);
+    v.setUint16(10, DOS_TIME, true);
+    v.setUint16(12, DOS_DATE, true);
+    v.setUint32(14, f.crc, true);
+    v.setUint32(18, f.size, true);
+    v.setUint32(22, f.size, true);
+    v.setUint16(26, name.length, true);
+    local.set(name, 30);
+    const c = new Uint8Array(46 + name.length);
+    const w = new DataView(c.buffer);
+    w.setUint32(0, 0x02014b50, true);
+    w.setUint16(4, 20, true);
+    w.setUint16(6, 20, true);
+    w.setUint16(8, UTF8, true);
+    w.setUint16(12, DOS_TIME, true);
+    w.setUint16(14, DOS_DATE, true);
+    w.setUint32(16, f.crc, true);
+    w.setUint32(20, f.size, true);
+    w.setUint32(24, f.size, true);
+    w.setUint16(28, name.length, true);
+    w.setUint32(42, offset, true);
+    c.set(name, 46);
+    central.push(c);
+    parts.push(local, f.blob);
+    offset += local.length + f.size;
+  }
+  const centralSize = central.reduce((n, c) => n + c.length, 0);
+  if (offset + centralSize + 22 > 0xffffffff) throw new Error('The archive would be larger than 4 GB: export fewer pages at a time.');
+  const end = new Uint8Array(22);
+  const e = new DataView(end.buffer);
+  e.setUint32(0, 0x06054b50, true);
+  e.setUint16(8, files.length, true);
+  e.setUint16(10, files.length, true);
+  e.setUint32(12, centralSize, true);
+  e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
+}

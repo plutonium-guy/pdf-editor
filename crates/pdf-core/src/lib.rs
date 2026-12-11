@@ -15,6 +15,7 @@ mod pagetools;
 mod redact;
 mod stamp;
 mod images;
+mod ocr;
 mod text;
 mod text_select;
 
@@ -28,6 +29,7 @@ pub use forms::{FieldInfo, FieldKind};
 pub use pages::Snapshot;
 pub use redact::REDACT_DPI;
 pub use images::ExtractedImage;
+pub use ocr::OcrWord;
 pub use stamp::{StampItem, StampPosition, StampStyle};
 pub use text::{Hit, OutlineItem, SearchResult};
 

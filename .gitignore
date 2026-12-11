@@ -9,3 +9,4 @@ test-results/
 playwright-report/
 public/engine/
 public/fonts/
+public/ocr/

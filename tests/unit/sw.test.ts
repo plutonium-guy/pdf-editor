@@ -111,4 +111,18 @@ describe('service worker', () => {
     expect(await respond(new Request(`${BASE}x.pdf`), c.api, `${CACHE_PREFIX}v1`, BASE, net)).toBeNull();
     expect([...c.store.get(`${CACHE_PREFIX}v1`)!.keys()]).toEqual([`${BASE}fonts/Lato-regular.ttf`]);
   });
+
+  it('OCR files are cached at runtime, never precached', async () => {
+    expect(precacheList(['index.html', 'ocr/worker.min.js', 'ocr/tesseract-core-simd-lstm.wasm', 'ocr/tesseract-core-simd-lstm.js'])).toEqual(['./', 'index.html']);
+    const c = fakeCaches();
+    let n = 0;
+    const net = async () => {
+      n++;
+      return new Response('ocr');
+    };
+    const req = () => new Request(`${BASE}ocr/eng.traineddata.gz`);
+    await respond(req(), c.api, `${CACHE_PREFIX}v1`, BASE, net);
+    await respond(req(), c.api, `${CACHE_PREFIX}v1`, BASE, net);
+    expect(n).toBe(1);
+  });
 });

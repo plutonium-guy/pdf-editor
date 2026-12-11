@@ -72,3 +72,19 @@ describe('parseRanges', () => {
     expect(everyN(3, 1)).toEqual([[0], [1], [2]]);
   });
 });
+
+describe('zipBlobs', () => {
+  it('matches zipStore byte for byte', async () => {
+    const { zipBlobs } = await import('../../src/ui/pages/zip');
+    const files = [
+      { name: 'a (page 1).jpg', bytes: new TextEncoder().encode('first image') },
+      { name: 'résumé (page 2).png', bytes: new Uint8Array([0, 1, 2, 255]) },
+    ];
+    const blob = zipBlobs(files.map((f) => ({ name: f.name, blob: new Blob([f.bytes]), size: f.bytes.length, crc: crc32(f.bytes) })));
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(zipStore(files));
+  });
+  it('refuses archives over 4 GB (no ZIP64)', async () => {
+    const { zipBlobs } = await import('../../src/ui/pages/zip');
+    expect(() => zipBlobs([{ name: 'x', blob: new Blob([]), size: 2 ** 32, crc: 0 }])).toThrow(/4 GB/);
+  });
+});

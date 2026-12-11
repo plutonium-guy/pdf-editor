@@ -18,7 +18,7 @@ interface PdfDoc {
   page_sizes(): Float32Array;
   encrypted(): boolean;
   has_form(): boolean;
-  render(index: number, scale: number): RenderedPage;
+  render(index: number, scale: number, contentOnly: boolean): RenderedPage;
   save(): Uint8Array;
   search(query: string, caseSensitive: boolean, limit: number): unknown;
   outline(): unknown;
@@ -38,6 +38,8 @@ interface PdfDoc {
   detect_fields(page: number): unknown;
   stamp_text(items: unknown, style: unknown): void;
   page_images(page: number): PageImage[];
+  page_text(page: number): string;
+  add_text_layer(page: number, words: unknown): void;
   grayscale(pages: Uint32Array, rasterize: boolean): Uint32Array;
   crop_pages(pages: Uint32Array, margins: Float32Array): void;
   flip_pages(pages: Uint32Array, horizontal: boolean): void;
@@ -162,7 +164,7 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [null, []];
     }
     case 'render': {
-      const r = requireDoc(req.docId).render(req.index, req.scale);
+      const r = requireDoc(req.docId).render(req.index, req.scale, !!req.contentOnly);
       const { width, height } = r;
       const rgba = r.take_rgba();
       r.free();
@@ -248,6 +250,11 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
       return [null, []];
+    case 'addTextLayer':
+      requireDoc(req.docId).add_text_layer(req.page, req.words);
+      return [null, []];
+    case 'pageText':
+      return [requireDoc(req.docId).page_text(req.page), []];
     case 'pageImages': {
       const imgs = requireDoc(req.docId).page_images(req.page);
       return [imgs, imgs.map((i) => i.bytes.buffer as ArrayBuffer)];

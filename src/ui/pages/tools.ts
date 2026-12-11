@@ -9,6 +9,7 @@ import { baseName, downloadBytes } from '../save';
 import { showToast } from '../toast';
 import { PageGrid } from './grid';
 import { PageTools } from './page-tools';
+import { IMAGE_ACCEPT, imageFilesToPdf, isImageFile } from '../../edit/image-files';
 import { everyN, parseRanges, rangeLabel } from './ranges';
 import { zipStore } from './zip';
 
@@ -45,7 +46,7 @@ export class PagesTab {
     this.picker = document.createElement('input');
     this.picker.type = 'file';
     this.picker.multiple = true;
-    this.picker.accept = 'application/pdf,.pdf';
+    this.picker.accept = `application/pdf,.pdf,${IMAGE_ACCEPT}`;
     this.picker.hidden = true;
     this.picker.setAttribute('aria-label', 'Add PDF files');
     this.picker.addEventListener('change', () => {
@@ -159,6 +160,15 @@ export class PagesTab {
 
   /** Pages added from one file (0 when skipped). */
   private async importOne(e: Engine, file: File, at: number): Promise<number> {
+    if (isImageFile(file)) {
+      try {
+        const bytes = await imageFilesToPdf([file], { size: 'fit', orientation: 'auto', margin: 0 });
+        return (await e.importPages(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, at)).added;
+      } catch (err) {
+        showToast(`Couldn’t add “${file.name}” — it isn’t a readable image.`, 'error');
+        return 0;
+      }
+    }
     const attempt = async (pw?: string) => (await e.importPages(await file.arrayBuffer(), at, pw)).added;
     try {
       return await attempt();

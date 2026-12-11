@@ -46,7 +46,12 @@ export async function saveDocument(app: App, opts: { transform?: (bytes: Uint8Ar
 
 /** Triggers a browser download of `bytes`. */
 export function downloadBytes(bytes: Uint8Array, name: string, type = 'application/pdf'): void {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+  downloadBlob(new Blob([bytes as BlobPart], { type }), name);
+}
+
+/** Triggers a browser download of `blob` (no copy into memory). */
+export function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;

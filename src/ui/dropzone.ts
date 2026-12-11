@@ -1,4 +1,5 @@
 import { icon } from './icons';
+import { IMAGE_ACCEPT } from '../edit/image-files';
 
 export const MAX_BYTES = 200 * 1024 * 1024;
 
@@ -18,13 +19,13 @@ export function createDropzone(onFiles: (files: File[]) => void): {
     <div class="dropzone-card">
       <div class="dropzone-art">${icon('file', 40)}</div>
       <h1>Edit PDFs privately</h1>
-      <p class="muted">Drop a PDF here, or open one from your computer.<br/>Files never leave this device.</p>
+      <p class="muted">Drop a PDF here, or open one from your computer.<br/>Images become a new PDF. Files never leave this device.</p>
       <button class="btn primary large" type="button">${icon('open')}<span>Open file</span></button>
       <p class="engine-status muted small" role="status">Loading engine…</p>
     </div>`;
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = 'application/pdf,.pdf';
+  input.accept = `application/pdf,.pdf,${IMAGE_ACCEPT}`;
   input.multiple = true;
   input.hidden = true;
   el.append(input);

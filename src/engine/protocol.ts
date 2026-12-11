@@ -168,6 +168,12 @@ export interface FieldCandidate {
   rect: Rect;
 }
 
+/** A recognised word and its box in display space [x, y, w, h]. */
+export interface OcrWord {
+  text: string;
+  rect: [number, number, number, number];
+}
+
 /** An image found in page content: its JPEG file, or decoded RGBA pixels. */
 export type PageImage = { kind: 'jpeg'; bytes: Uint8Array } | { kind: 'rgba'; width: number; height: number; bytes: Uint8Array };
 
@@ -199,7 +205,7 @@ export interface LinkInfo {
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'close'; docId: number }
-  | { id: number; op: 'render'; docId: number; index: number; scale: number }
+  | { id: number; op: 'render'; docId: number; index: number; scale: number; contentOnly?: boolean }
   | { id: number; op: 'search'; docId: number; query: string; caseSensitive: boolean; limit: number }
   | { id: number; op: 'outline'; docId: number }
   | { id: number; op: 'save'; docId: number; flatten?: boolean }
@@ -219,6 +225,8 @@ export type Request =
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
   | { id: number; op: 'detectFields'; docId: number; page: number }
+  | { id: number; op: 'addTextLayer'; docId: number; page: number; words: OcrWord[] }
+  | { id: number; op: 'pageText'; docId: number; page: number }
   | { id: number; op: 'pageImages'; docId: number; page: number }
   | { id: number; op: 'grayscale'; docId: number; pages: number[]; rasterize: boolean }
   | { id: number; op: 'cropPages'; docId: number; pages: number[]; margins: [number, number, number, number] }

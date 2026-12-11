@@ -71,8 +71,9 @@ impl PdfDoc {
         self.doc.was_encrypted()
     }
 
-    pub fn render(&self, index: u32, scale: f32) -> Result<RenderedPage, JsError> {
-        let r = self.doc.render(index, scale).map_err(js)?;
+    /// `content_only`: no annotations or form fields.
+    pub fn render(&self, index: u32, scale: f32, content_only: bool) -> Result<RenderedPage, JsError> {
+        let r = if content_only { self.doc.render_content(index, scale) } else { self.doc.render(index, scale) }.map_err(js)?;
         Ok(RenderedPage { width: r.width, height: r.height, rgba: r.rgba })
     }
 
@@ -260,6 +261,13 @@ impl PdfDoc {
         let items: Vec<crate::StampItem> = serde_wasm_bindgen::from_value(items).map_err(|e| js(CoreError::Invalid(format!("bad items: {e}"))))?;
         let style: crate::StampStyle = serde_wasm_bindgen::from_value(style).map_err(|e| js(CoreError::Invalid(format!("bad style: {e}"))))?;
         self.doc.stamp_text(&items, &style).map_err(js)
+    }
+
+    // --- OCR ---
+
+    pub fn add_text_layer(&mut self, page: u32, words: JsValue) -> Result<(), JsError> {
+        let w: Vec<crate::OcrWord> = serde_wasm_bindgen::from_value(words).map_err(|e| js(CoreError::Invalid(format!("bad words: {e}"))))?;
+        self.doc.add_text_layer(page, &w).map_err(js)
     }
 
     // --- images / colour ---
