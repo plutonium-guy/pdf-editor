@@ -8,6 +8,7 @@ import { showToast } from '../toast';
 import { runStructural } from '../../edit/structure';
 import { baseName, downloadBytes, saveDocument } from '../save';
 import { formDialog } from '../pages/page-tools';
+import { exportImages, exportText } from './export';
 import { zipStore } from '../pages/zip';
 import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
 import type { FontLibrary } from '../../edit/fonts';
@@ -62,6 +63,8 @@ export class DocTools {
     this.add({ label: 'Compress…', run: () => this.compress() });
     this.add({ label: 'Protect with password…', when: () => !this.app.doc?.info.encrypted, run: () => this.protect() });
     this.add({ label: 'Remove password', when: () => !!this.app.doc?.info.encrypted, run: () => this.unlock() });
+    this.add({ label: 'Export as images…', run: () => exportImages(this.app) });
+    this.add({ label: 'Export as text', run: () => exportText(this.app) });
     this.add({ label: 'Extract images', run: () => this.extractImages() });
     this.add({ label: 'Grayscale…', run: () => this.grayscale() });
     this.add({ label: 'Bookmarks…', run: () => this.bookmarks() });

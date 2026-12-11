@@ -219,6 +219,7 @@ export type Request =
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
   | { id: number; op: 'detectFields'; docId: number; page: number }
+  | { id: number; op: 'pageText'; docId: number; page: number }
   | { id: number; op: 'pageImages'; docId: number; page: number }
   | { id: number; op: 'grayscale'; docId: number; pages: number[]; rasterize: boolean }
   | { id: number; op: 'cropPages'; docId: number; pages: number[]; margins: [number, number, number, number] }

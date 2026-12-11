@@ -38,6 +38,7 @@ interface PdfDoc {
   detect_fields(page: number): unknown;
   stamp_text(items: unknown, style: unknown): void;
   page_images(page: number): PageImage[];
+  page_text(page: number): string;
   grayscale(pages: Uint32Array, rasterize: boolean): Uint32Array;
   crop_pages(pages: Uint32Array, margins: Float32Array): void;
   flip_pages(pages: Uint32Array, horizontal: boolean): void;
@@ -248,6 +249,8 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
       return [null, []];
+    case 'pageText':
+      return [requireDoc(req.docId).page_text(req.page), []];
     case 'pageImages': {
       const imgs = requireDoc(req.docId).page_images(req.page);
       return [imgs, imgs.map((i) => i.bytes.buffer as ArrayBuffer)];

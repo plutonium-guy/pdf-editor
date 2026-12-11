@@ -245,6 +245,11 @@ export class Engine {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
   }
 
+  /** A page's text, in reading order as PDFium extracts it. */
+  pageText(page: number): Promise<string> {
+    return this.doc<string>({ op: 'pageText', page });
+  }
+
   /** Images drawn in a page's content. */
   pageImages(page: number): Promise<PageImage[]> {
     return this.doc<PageImage[]>({ op: 'pageImages', page });
