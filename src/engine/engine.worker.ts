@@ -57,9 +57,10 @@ function requireDoc(): PdfDoc {
 async function handle(req: Request): Promise<[unknown, Transferable[]]> {
   switch (req.op) {
     case 'open': {
+      // Open first, then swap: a failed open keeps the current document.
+      const next = core.PdfDoc.open(new Uint8Array(req.bytes), req.password);
       doc?.free();
-      doc = null;
-      doc = core.PdfDoc.open(new Uint8Array(req.bytes), req.password);
+      doc = next;
       const flat = doc.page_sizes();
       const pageSizes: [number, number][] = [];
       for (let i = 0; i < flat.length; i += 2) pageSizes.push([flat[i], flat[i + 1]]);
