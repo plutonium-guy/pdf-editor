@@ -116,6 +116,26 @@ async function save(d, name) {
   await save(d, 'form.pdf');
 }
 
+// many-hits.pdf: 1200 occurrences of "zebra" (12 pages × 25 lines × 4) for the search cap
+{
+  const [d, font] = await doc();
+  for (let n = 0; n < 12; n++) {
+    const p = d.addPage(LETTER);
+    for (let l = 0; l < 25; l++) p.drawText('zebra zebra zebra zebra', { x: 72, y: 740 - l * 26, size: 14, font });
+  }
+  await save(d, 'many-hits.pdf');
+}
+
+// rotated-lines.pdf: two text lines on a page with /Rotate 90
+{
+  const [d, font] = await doc();
+  const p = d.addPage(LETTER);
+  p.drawText('First secret line', { x: 72, y: 700, size: 20, font });
+  p.drawText('Second secret line', { x: 72, y: 670, size: 20, font });
+  p.setRotation(degrees(90));
+  await save(d, 'rotated-lines.pdf');
+}
+
 // corrupt.pdf: truncated three-pages.pdf
 writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
 console.log('wrote corrupt.pdf');

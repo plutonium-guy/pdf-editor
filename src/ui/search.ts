@@ -104,6 +104,11 @@ export class Search {
     this.onResults([]);
   }
 
+  /** The query in the search box and its match-case setting ('' when closed). */
+  get query(): { text: string; caseSensitive: boolean } {
+    return { text: this.bar.hidden ? '' : this.input.value, caseSensitive: this.caseSensitive };
+  }
+
   lastHits(): Hit[] {
     return this.hits;
   }

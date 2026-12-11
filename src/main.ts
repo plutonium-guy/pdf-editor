@@ -4,6 +4,10 @@ import { AnnotStore } from './edit/annotations';
 import { FormStore } from './edit/forms';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
+import { RedactionMarks } from './edit/redactions';
+import { RedactTools } from './ui/redact/tools';
+import { RedactLayer } from './ui/redact/layer';
+import { showToast } from './ui/toast';
 import { AnnotationLayer } from './ui/annotate/layer';
 import { AnnotateTools } from './ui/annotate/tools';
 import { PropertiesPanel } from './ui/annotate/properties';
@@ -59,6 +63,29 @@ const formsTab = new FormsTab(app, viewer, () => forms);
 
 const pagesTab = new PagesTab(app, viewer, render);
 
+// Redaction: marks per open document; nothing touches the PDF until "Apply redactions".
+let redactions: RedactionMarks | null = null;
+const redactTools = new RedactTools(app, viewer, () => redactions);
+const redactLayer = new RedactLayer(viewer, () => redactions, redactTools, () => app.engineNow);
+app.ribbon.onChange(() => redactLayer.syncCursor());
+redactTools.onReveal = (m) => {
+  viewer.goTo(m.page);
+  redactLayer.flash(m.id);
+};
+redactTools.onMarkSearch = async () => {
+  const marks = redactions;
+  const q = search.query;
+  if (!marks || !q.text) {
+    search.open();
+    showToast('Type what to find, then choose “Mark search matches” again.');
+    return;
+  }
+  const result = await (await app.getEngine()).search(q.text, q.caseSensitive);
+  if (!result.hits.length) return showToast(`No matches for “${q.text}”.`);
+  await marks.addMany(result.hits.map((h) => ({ page: h.page, rects: h.rects })), 'search');
+  if (result.truncated) showToast(`Only the first ${result.hits.length} matches were marked.`);
+};
+
 layer.onCreated = (id, _page, tool) => {
   if (tool !== 'note') return;
   selection.select(id);
@@ -83,6 +110,11 @@ app.on('docOpened', async (doc) => {
   });
   forms.onChange((pages) => formsTab.storeChanged(pages));
   saveSettings.flatten = false; // a per-document choice
+  redactions = new RedactionMarks(app.history);
+  redactions.onChange(() => {
+    redactLayer.draw();
+    redactTools.sync();
+  });
   formsTab.reset();
   selection.select(null);
   // List annotations document-wide only after the first pages had their turn in the engine.
@@ -96,6 +128,7 @@ app.on('docOpened', async (doc) => {
   thumbs.load(doc.info.pageSizes);
   pagesTab.grid.setSelection([]);
   pagesTab.reload();
+  redactTools.sync();
   side.select('thumbs');
   viewer.el.focus();
   const outline = await (await app.getEngine()).outline();
@@ -112,6 +145,8 @@ app.on('docChanged', async (doc) => {
   store?.invalidateAll();
   forms?.invalidateAll();
   pagesTab.reload();
+  redactLayer.draw();
+  redactTools.sync();
   const outline = await (await app.getEngine()).outline();
   renderOutline(outlineEl, outline, (p) => viewer.goTo(p));
   side.setVisible('outline', outline.length > 0);
@@ -121,6 +156,8 @@ app.on('docClosed', () => {
   forms = null;
   formsTab.reset();
   pagesTab.reload();
+  redactions = null;
+  redactTools.sync();
   selection.select(null);
   // List annotations document-wide only after the first pages had their turn in the engine.
   properties.allowComments(false);

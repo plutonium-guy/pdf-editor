@@ -76,3 +76,10 @@ fn search_limited_not_truncated_when_under_limit() {
     assert_eq!(r.hits.len(), 3);
     assert!(!r.truncated);
 }
+
+#[test]
+fn page_text_on_rotated_page() {
+    let d = open("rotated-lines.pdf");
+    let t = d.page_text(0).unwrap();
+    assert!(t.contains("First secret line") && t.contains("Second secret line"), "{t:?}");
+}
