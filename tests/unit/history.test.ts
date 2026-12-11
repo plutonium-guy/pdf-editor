@@ -139,4 +139,20 @@ describe('History', () => {
     expect(log).toEqual(['do slow', 'save']);
     expect(h.undoLabel()).toBe('slow');
   });
+
+  it('onDrop fires for evicted and discarded entries', async () => {
+    const dropped: string[] = [];
+    const h = new History({ limit: 2 });
+    h.onDrop((c) => dropped.push(c.label));
+    for (const n of ['a', 'b', 'c']) await h.push(cmd([], n));
+    expect(dropped).toEqual(['a']); // evicted by the limit
+    await h.undo();
+    await h.push(cmd([], 'd'));
+    expect(dropped).toEqual(['a', 'c']); // redo branch discarded
+    await h.push(cmd([], 'e', ['x1']));
+    h.dropIds(['x1']);
+    expect(dropped).toEqual(['a', 'c', 'b', 'e']); // b evicted by e, then e dropped by id
+    h.clear();
+    expect(dropped).toEqual(['a', 'c', 'b', 'e', 'd']);
+  });
 });

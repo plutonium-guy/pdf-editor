@@ -82,6 +82,18 @@ app.on('docOpened', async (doc) => {
   renderOutline(outlineEl, outline, (p) => viewer.goTo(p));
   side.setVisible('outline', outline.length > 0);
 });
+app.on('docChanged', async (doc) => {
+  const keep = viewer.currentPage();
+  selection.select(null);
+  search.reset();
+  viewer.load(doc.info.pageSizes);
+  thumbs.load(doc.info.pageSizes);
+  viewer.goTo(Math.min(keep, doc.info.pageCount - 1));
+  store?.invalidateAll();
+  const outline = await (await app.getEngine()).outline();
+  renderOutline(outlineEl, outline, (p) => viewer.goTo(p));
+  side.setVisible('outline', outline.length > 0);
+});
 app.on('docClosed', () => {
   store = null;
   selection.select(null);

@@ -1,5 +1,5 @@
 import type { Engine } from '../engine/client';
-import type { DocInfo, EngineError } from '../engine/protocol';
+import type { DocInfo, EngineError, PageSizes } from '../engine/protocol';
 import { History } from '../edit/history';
 import { createDropzone, MAX_BYTES } from './dropzone';
 import { icon } from './icons';
@@ -13,7 +13,8 @@ export interface OpenDoc {
   info: DocInfo;
 }
 
-type Events = { docOpened: OpenDoc; docClosed: void };
+/** docChanged: same document, its pages changed (page operation or its undo). */
+type Events = { docOpened: OpenDoc; docChanged: OpenDoc; docClosed: void };
 type Listener<K extends keyof Events> = (v: Events[K]) => void;
 
 export const MESSAGES = {
@@ -90,6 +91,7 @@ export class App {
     this.undoButton.addEventListener('click', () => void this.undo());
     this.redoButton.addEventListener('click', () => void this.redo());
     this.history.onChange(() => this.syncHistory());
+    this.history.onDrop((cmd) => cmd.dispose?.());
     this.syncHistory();
 
     this.dropzone = createDropzone((files) => this.openFiles(files));
@@ -277,6 +279,13 @@ export class App {
     const dirty = !!this.doc && h.dirty;
     this.root.dataset.dirty = String(dirty);
     if (this.doc) document.title = `${dirty ? '• ' : ''}${this.doc.name} — PDF Editor`;
+  }
+
+  /** The open document's pages changed (sizes = new page list); views reload. */
+  reloadDoc(sizes: PageSizes): void {
+    if (!this.doc) return;
+    this.doc.info = { ...this.doc.info, pageCount: sizes.length, pageSizes: sizes };
+    this.emit('docChanged', this.doc);
   }
 
   /** The current state matches the file the user has (after a save). */

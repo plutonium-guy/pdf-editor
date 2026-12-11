@@ -73,6 +73,13 @@ export class AnnotStore {
     this.listeners.push(cb);
   }
 
+  /** The document's pages changed (page operation, undo of one): drop every cached page.
+   * Image pixels are kept, so undoing an image delete still works. */
+  invalidateAll(): void {
+    this.pages.clear();
+    this.listeners.forEach((l) => l([]));
+  }
+
   private async changed(page: number): Promise<void> {
     this.pages.delete(page);
     await this.list(page);
