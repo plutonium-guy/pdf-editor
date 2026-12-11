@@ -74,6 +74,13 @@ pub struct AnnotData {
     pub text: Option<String>,
     #[serde(default)]
     pub font_size: Option<f32>,
+    /// Bundled font family (see `font_load`); Helvetica when absent or not loaded.
+    #[serde(default)]
+    pub font_family: Option<String>,
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub italic: bool,
     /// Quarter turns clockwise the page was rotated after this was drawn: text, stamp and
     /// image content is laid out in its original orientation, turned this much.
     #[serde(default)]
@@ -100,6 +107,9 @@ impl AnnotData {
             fill: None,
             text: None,
             font_size: None,
+            font_family: None,
+            bold: false,
+            italic: false,
             rotation: 0,
             image: None,
         }
@@ -256,6 +266,17 @@ impl AnnotMap {
         }
     }
 
+    /// Records an annotation appended by another module (e.g. a link); returns its new id.
+    pub(crate) fn push_slot(&mut self, page: u32) -> String {
+        let id = self.fresh_id();
+        self.pages.entry(page).or_default().push(Slot { id: id.clone(), data: None, deleted: false });
+        id
+    }
+
+    pub(crate) fn is_deleted(&self, page: u32, index: usize) -> bool {
+        self.pages.get(&page).and_then(|s| s.get(index)).is_some_and(|s| s.deleted)
+    }
+
     /// Id of the annotation at `index` on a page already loaded with `ensure_page`.
     pub(crate) fn slot_id(&self, page: u32, index: usize) -> &str {
         &self.pages[&page][index].id
@@ -349,6 +370,13 @@ struct Fonts {
     bold: PdfFontToken,
 }
 
+impl Fonts {
+    /// Text boxes: the chosen face (Helvetica regular/bold otherwise).
+    fn text(&self, custom: Option<PdfFontToken>, d: &AnnotData) -> PdfFontToken {
+        custom.unwrap_or(if d.bold { self.bold } else { self.regular })
+    }
+}
+
 fn validate(d: &AnnotData) -> Result<(), CoreError> {
     let need = |ok: bool, what: &str| if ok { Ok(()) } else { Err(CoreError::Invalid(format!("{:?} needs {what}", d.kind))) };
     parse_color(&d.color, d.opacity)?;
@@ -377,7 +405,14 @@ fn validate(d: &AnnotData) -> Result<(), CoreError> {
 }
 
 /// Creates the PDFium annotation for `d` at the end of the page's annotation list.
-fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) -> Result<(), CoreError> {
+fn build(
+    doc: &PdfDocument,
+    page: &mut PdfPage,
+    d: &AnnotData,
+    fonts: &Fonts,
+    custom: Option<PdfFontToken>,
+    custom_regular: Option<PdfFontToken>,
+) -> Result<(), CoreError> {
     let color = parse_color(&d.color, d.opacity)?;
     let fill = d.fill.as_deref().map(|f| parse_color(f, d.opacity)).transpose()?;
     let width = PdfPoints::new(d.width.max(0.1));
@@ -465,31 +500,44 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
             let text = d.text.clone().unwrap_or_default();
             let mut objects: Vec<PdfPageObject> = Vec::new();
             if d.kind == AnnotKind::Stamp {
-                let label = text.to_uppercase();
+                // First line: the big label; optional second line ("by … · date") in small type.
+                let mut lines = text.splitn(2, '\n');
+                let label = lines.next().unwrap_or_default().to_uppercase();
+                let sub = lines.next().map(str::trim).filter(|s| !s.is_empty());
                 let inner = to_page_rect(&*page, expand(r, -1.5))?;
                 let border = PdfPagePathObject::new_rect(doc, inner, Some(color), Some(PdfPoints::new(2.5)), None)?;
                 objects.push(border.into());
                 let (w0, h0) = turned_size(r, q);
                 let max_w = w0 * 0.85;
-                let mut size = (h0 * 0.5).max(4.0);
-                let mut t = PdfPageTextObject::new(doc, &label, fonts.bold, PdfPoints::new(size))?;
-                let tw = text_width(&t)?;
-                if tw > max_w {
-                    size *= max_w / tw;
-                    t = PdfPageTextObject::new(doc, &label, fonts.bold, PdfPoints::new(size))?;
-                }
-                let tw = text_width(&t)?;
+                let bold = custom.unwrap_or(fonts.bold);
+                let fit = |text: &str, mut size: f32, font: PdfFontToken| -> Result<(PdfPageTextObject, f32, f32), CoreError> {
+                    let mut t = PdfPageTextObject::new(doc, text, font, PdfPoints::new(size))?;
+                    let tw = text_width(&t)?;
+                    if tw > max_w {
+                        size *= max_w / tw;
+                        t = PdfPageTextObject::new(doc, text, font, PdfPoints::new(size))?;
+                    }
+                    let tw = text_width(&t)?;
+                    Ok((t, tw, size))
+                };
+                let (mut t, tw, size) = fit(&label, (h0 * if sub.is_some() { 0.4 } else { 0.5 }).max(4.0), bold)?;
                 t.set_fill_color(color)?;
-                let at = place(r, q, (w0 - tw) / 2.0, h0 / 2.0 + size * 0.35);
-                t.apply_matrix(frame.matrix(&*page, at, 1.0, 1.0)?)?;
+                let baseline = if sub.is_some() { h0 * 0.5 } else { h0 / 2.0 + size * 0.35 };
+                t.apply_matrix(frame.matrix(&*page, place(r, q, (w0 - tw) / 2.0, baseline), 1.0, 1.0)?)?;
                 objects.push(t.into());
+                if let Some(sub) = sub {
+                    let (mut s2, sw, _) = fit(sub, (h0 * 0.2).max(3.0), custom_regular.unwrap_or(fonts.regular))?;
+                    s2.set_fill_color(color)?;
+                    s2.apply_matrix(frame.matrix(&*page, place(r, q, (w0 - sw) / 2.0, h0 * 0.82), 1.0, 1.0)?)?;
+                    objects.push(s2.into());
+                }
             } else {
                 let size = d.font_size.unwrap_or(12.0).max(2.0);
                 for (i, line) in text.lines().enumerate() {
                     if line.is_empty() {
                         continue;
                     }
-                    let mut t = PdfPageTextObject::new(doc, line, fonts.regular, PdfPoints::new(size))?;
+                    let mut t = PdfPageTextObject::new(doc, line, fonts.text(custom, d), PdfPoints::new(size))?;
                     t.set_fill_color(color)?;
                     let at = place(r, q, 2.0, 2.0 + size * (i as f32 * 1.2 + 0.9));
                     t.apply_matrix(frame.matrix(&*page, at, 1.0, 1.0)?)?;
@@ -642,9 +690,19 @@ impl Document<'_> {
     /// Builds `data` at the end of the page's annotations; on failure removes any partial one.
     fn append(&mut self, page: u32, data: &AnnotData, contents: Option<&str>) -> Result<(), CoreError> {
         let fonts = self.fonts();
+        let custom = match (&data.font_family, data.kind) {
+            (Some(f), AnnotKind::Text) => self.font_token(&crate::fonts::style_key(f, data.bold, data.italic)),
+            // Stamps are bold by design.
+            (Some(f), AnnotKind::Stamp) => self.font_token(&crate::fonts::style_key(f, true, data.italic)),
+            _ => None,
+        };
+        let custom_regular = match (&data.font_family, data.kind) {
+            (Some(f), AnnotKind::Stamp) => self.font_token(&crate::fonts::style_key(f, false, false)),
+            _ => None,
+        };
         let mut p = load_page(&self.doc, page)?;
         let before = p.annotations().len();
-        let result = build(&self.doc, &mut p, data, &fonts).and_then(|_| {
+        let result = build(&self.doc, &mut p, data, &fonts, custom, custom_regular).and_then(|_| {
             if let Some(c) = contents {
                 p.annotations_mut().get(before)?.set_contents(c)?;
             }

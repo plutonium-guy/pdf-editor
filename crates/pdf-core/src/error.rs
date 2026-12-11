@@ -17,6 +17,13 @@ pub enum CoreError {
     Invalid(String),
     #[error("pdfium: {0}")]
     Pdfium(String),
+    /// The font can't show these characters (in order, unique).
+    #[error("the font has no {0}")]
+    MissingGlyphs(String),
+    /// The edit would have moved other text on the page (so it wasn't made).
+    /// Number of other lines that would move.
+    #[error("{0}")]
+    LayoutChanged(u32),
 }
 
 impl CoreError {
@@ -29,6 +36,8 @@ impl CoreError {
             CoreError::PageOutOfRange(_) => "page_out_of_range",
             CoreError::Invalid(_) => "invalid",
             CoreError::Pdfium(_) => "pdfium",
+            CoreError::MissingGlyphs(_) => "missing_glyphs",
+            CoreError::LayoutChanged(_) => "layout_changed",
         }
     }
 

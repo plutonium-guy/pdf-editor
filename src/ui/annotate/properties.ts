@@ -1,4 +1,6 @@
 /** Right panel: properties of the selected annotation, or the document's comments. */
+import { turnRect } from './images';
+import { DEFAULT_FAMILY, type FontLibrary } from '../../edit/fonts';
 import { KIND_LABEL, type AnnotStore } from '../../edit/annotations';
 import type { AnnotData, AnnotInfo } from '../../engine/protocol';
 import { icon } from '../icons';
@@ -26,6 +28,7 @@ export class PropertiesPanel {
     private selection: Selection,
     private pageCount: () => number,
     private reveal: (id: string, page: number) => void,
+    private fonts?: FontLibrary,
   ) {
     this.el = document.createElement('div');
     this.el.className = 'props';
@@ -75,7 +78,7 @@ export class PropertiesPanel {
 
     const d = a.data;
     if (a.own && d && d.kind !== 'image') {
-      const update = (patch: Partial<AnnotData>) => void store.update(a.id, { ...d, ...patch });
+      const update = (patch: Partial<AnnotData>) => void store.patch(a.id, patch);
       const sw = section('Color');
       const row = document.createElement('div');
       row.className = 'swatches';
@@ -111,6 +114,33 @@ export class PropertiesPanel {
         ws.append(sel);
         el.append(ws);
       }
+      if ((d.kind === 'text' || d.kind === 'stamp') && this.fonts) {
+        const ff = section('Font');
+        const fam = select('Font', [[DEFAULT_FAMILY, DEFAULT_FAMILY]], d.fontFamily ?? DEFAULT_FAMILY);
+        void this.fonts.families().then((list) => {
+          const names = list.filter((f) => f.category !== 'script').map((f) => f.family);
+          if (!names.length) return;
+          fam.replaceChildren(...names.map((n) => new Option(n, n)));
+          fam.value = d.fontFamily ?? DEFAULT_FAMILY;
+        });
+        fam.addEventListener('change', () => update({ fontFamily: fam.value }));
+        const styles = document.createElement('div');
+        styles.className = 'seg';
+        for (const [key, label, short] of [['bold', 'Bold', 'B'], ['italic', 'Italic', 'I']] as const) {
+          if (d.kind === 'stamp' && key === 'bold') continue; // stamps are always bold
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `style-${key}`;
+          b.textContent = short;
+          b.title = label;
+          b.setAttribute('aria-label', label);
+          b.setAttribute('aria-pressed', String(!!d[key]));
+          b.addEventListener('click', () => update({ [key]: b.getAttribute('aria-pressed') !== 'true' }));
+          styles.append(b);
+        }
+        ff.append(fam, styles);
+        el.append(ff);
+      }
       if (d.kind === 'text') {
         const fs = section('Font size');
         const sel = select('Font size', FONT_SIZES.map((s) => [String(s), `${s} pt`]), String(d.fontSize ?? 14));
@@ -128,6 +158,17 @@ export class PropertiesPanel {
         label.append(cb, document.createTextNode('Fill'));
         el.append(label);
       }
+    } else if (a.own && d && d.kind === 'image') {
+      const rot = document.createElement('button');
+      rot.type = 'button';
+      rot.className = 'btn';
+      rot.innerHTML = `${icon('rotateCw', 16)}<span>Rotate 90°</span>`;
+      rot.setAttribute('aria-label', 'Rotate 90°');
+      rot.addEventListener('click', () => {
+        const cur = store.find(a.id)?.data ?? d;
+        void store.patch(a.id, { rotation: ((cur.rotation ?? 0) + 1) % 4, rect: turnRect(cur.rect!) });
+      });
+      el.append(rot);
     } else if (!a.own) {
       const p = document.createElement('p');
       p.className = 'muted small';

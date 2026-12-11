@@ -1,8 +1,9 @@
 /** Annotate tab: tool buttons, color / width pickers, stamp menu and tool shortcuts. */
 import type { Ribbon, ToolItem } from '../ribbon';
+import { openStampDialog } from './stamp-dialog';
 
 export type ToolId =
-  | 'select' | 'highlight' | 'underline' | 'strikeout' | 'ink' | 'rect' | 'ellipse'
+  | 'select' | 'edittext' | 'link' | 'whiteout' | 'highlight' | 'underline' | 'strikeout' | 'ink' | 'rect' | 'ellipse'
   | 'line' | 'arrow' | 'note' | 'text' | 'stamp';
 
 export interface ToolStyle {
@@ -15,17 +16,20 @@ export interface ToolStyle {
 
 const TOOLS: { id: ToolId; label: string; icon: string; key: string }[] = [
   { id: 'select', label: 'Select', icon: 'cursor', key: 'V' },
+  { id: 'edittext', label: 'Edit text', icon: 'editText', key: 'E' },
   { id: 'highlight', label: 'Highlight', icon: 'highlight', key: 'H' },
   { id: 'underline', label: 'Underline', icon: 'underline', key: 'U' },
   { id: 'strikeout', label: 'Strikeout', icon: 'strikeout', key: 'K' },
   { id: 'ink', label: 'Draw', icon: 'pen', key: 'P' },
   { id: 'rect', label: 'Rectangle', icon: 'square', key: 'R' },
+  { id: 'whiteout', label: 'Whiteout', icon: 'whiteout', key: 'W' },
   { id: 'ellipse', label: 'Ellipse', icon: 'circle', key: 'O' },
   { id: 'line', label: 'Line', icon: 'line', key: 'L' },
   { id: 'arrow', label: 'Arrow', icon: 'arrow', key: 'A' },
   { id: 'note', label: 'Note', icon: 'note', key: 'N' },
   { id: 'text', label: 'Text box', icon: 'text', key: 'T' },
   { id: 'stamp', label: 'Stamp', icon: 'stamp', key: 'S' },
+  { id: 'link', label: 'Link', icon: 'link', key: 'I' },
 ];
 
 export const SWATCHES: [name: string, color: string][] = [
@@ -36,7 +40,43 @@ export const SWATCHES: [name: string, color: string][] = [
   ['Green', '#30a46c'],
 ];
 
-export const STAMPS: { label: string; color: string }[] = [
+export interface StampDef {
+  label: string;
+  color: string;
+  /** Optional "by …" line. */
+  by?: string;
+  date?: 'none' | 'date' | 'datetime';
+}
+
+const RECENT_KEY = 'pdf-editor.stamps';
+
+export function recentStamps(): StampDef[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(v) ? v.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberStamp(s: StampDef): void {
+  const rest = recentStamps().filter((x) => JSON.stringify(x) !== JSON.stringify(s));
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([s, ...rest].slice(0, 5)));
+  } catch {
+    // storage full or blocked: recents just aren't kept
+  }
+}
+
+/** The stamp's text: label, then the optional "by … · date" line. */
+export function stampText(s: StampDef, now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const parts = [s.by?.trim() ? `by ${s.by.trim()}` : '', s.date === 'date' ? date : s.date === 'datetime' ? `${date} ${pad(now.getHours())}:${pad(now.getMinutes())}` : ''].filter(Boolean);
+  return parts.length ? `${s.label}\n${parts.join(' · ')}` : s.label;
+}
+
+export const STAMPS: StampDef[] = [
   { label: 'Approved', color: '#30a46c' },
   { label: 'Draft', color: '#3d63ff' },
   { label: 'Confidential', color: '#e5484d' },
@@ -45,6 +85,9 @@ export const STAMPS: { label: string; color: string }[] = [
 ];
 
 export const WIDTHS = [1, 2, 4, 8];
+
+/** Tools whose pointer input is handled outside the drawing layer. */
+export const NON_DRAWING = new Set<ToolId>(['select', 'edittext', 'link']);
 
 const MARKUP = new Set<ToolId>(['highlight', 'underline', 'strikeout']);
 const STROKED = new Set<ToolId>(['ink', 'rect', 'ellipse', 'line', 'arrow']);
@@ -56,7 +99,7 @@ export function isTyping(t: EventTarget | null): boolean {
 
 export class AnnotateTools {
   tool: ToolId = 'select';
-  stamp = STAMPS[0];
+  stamp: StampDef = STAMPS[0];
   width = 2;
   fontSize = 14;
   private colors = { markup: '#ffd400', shape: '#e5484d', text: '#17181c' };
@@ -64,6 +107,8 @@ export class AnnotateTools {
   private swatchesEl: HTMLElement;
   private widthEl: HTMLSelectElement;
   private menu: HTMLElement | null = null;
+  /** Set by the image tools: opens the file picker. */
+  onInsertImage: () => void = () => {};
 
   constructor(private ribbon: Ribbon) {
     this.swatchesEl = document.createElement('div');
@@ -98,6 +143,7 @@ export class AnnotateTools {
       shortcut: t.key,
       onSelect: () => (t.id === 'stamp' ? this.openStampMenu() : this.setTool(t.id)),
     }));
+    items.push({ id: 'annot-insert-image', label: 'Insert image', icon: 'image', onSelect: () => this.onInsertImage() });
     items.push('separator', { id: 'swatches', el: this.swatchesEl }, { id: 'width', el: this.widthEl });
     ribbon.setTools('annotate', items);
     ribbon.enableTab('annotate');
@@ -165,19 +211,39 @@ export class AnnotateTools {
     menu.className = 'menu';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Stamps');
-    for (const s of STAMPS) {
+    const addItem = (s: StampDef, label: string) => {
       const item = document.createElement('button');
       item.type = 'button';
       item.setAttribute('role', 'menuitem');
       item.className = 'menu-item';
-      item.innerHTML = `<span class="stamp-chip" style="--c:${s.color}">${s.label.toUpperCase()}</span>`;
-      item.setAttribute('aria-label', s.label);
+      item.innerHTML = `<span class="stamp-chip" style="--c:${s.color}"></span>`;
+      item.querySelector('span')!.textContent = s.label.toUpperCase();
+      if (s.by || (s.date && s.date !== 'none')) item.querySelector('span')!.append(Object.assign(document.createElement('small'), { textContent: s.by ? ` by ${s.by}` : ' + date' }));
+      item.setAttribute('aria-label', label);
       item.addEventListener('click', () => {
         this.stamp = s;
         this.setTool('stamp');
       });
       menu.append(item);
-    }
+    };
+    for (const s of STAMPS) addItem(s, s.label);
+    const recents = recentStamps();
+    if (recents.length) menu.append(Object.assign(document.createElement('div'), { className: 'menu-sep' }));
+    for (const s of recents) addItem(s, `${s.label}${s.by ? ` by ${s.by}` : ''}`);
+    const custom = document.createElement('button');
+    custom.type = 'button';
+    custom.setAttribute('role', 'menuitem');
+    custom.className = 'menu-item';
+    custom.textContent = 'Custom stamp…';
+    custom.addEventListener('click', async () => {
+      this.closeMenu();
+      const s = await openStampDialog();
+      if (!s) return;
+      rememberStamp(s);
+      this.stamp = s;
+      this.setTool('stamp');
+    });
+    menu.append(custom);
     menu.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.closeMenu();
     });

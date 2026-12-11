@@ -17,7 +17,8 @@
     "test:rust": "cargo test -p pdf-core",
     "test:e2e": "playwright test",
     "test:prod": "npm run build && playwright test -c playwright.prod.config.ts",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "fetch:fonts": "node scripts/fetch-fonts.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

@@ -5,11 +5,36 @@ import type { ImageData as RgbaImage } from '../../engine/protocol';
 const PAD_W = 600;
 const PAD_H = 200;
 export const CURSIVE = '"Segoe Script", "Brush Script MT", "Snell Roundhand", cursive';
-const FONTS: { label: string; css: string }[] = [
+/** Shown until the bundled handwriting fonts load (and if they can't). */
+const FALLBACK: { label: string; css: string }[] = [
   { label: 'Script', css: `italic 64px ${CURSIVE}` },
   { label: 'Bold script', css: `italic 700 60px ${CURSIVE}` },
   { label: 'Hand', css: `56px ${CURSIVE}` },
 ];
+
+/** Bundled handwriting fonts: [family, url]. Set by main.ts from the font library. */
+let scriptFonts: () => Promise<[string, string][]> = async () => [];
+const loadedFaces = new Map<string, Promise<boolean>>();
+
+export function setSignatureFonts(fn: () => Promise<[string, string][]>): void {
+  scriptFonts = fn;
+}
+
+/** Loads a handwriting font into the page (once). */
+function loadFace(family: string, url: string): Promise<boolean> {
+  let p = loadedFaces.get(family);
+  if (!p) {
+    p = new FontFace(family, `url("${url}")`)
+      .load()
+      .then((f) => {
+        document.fonts.add(f);
+        return true;
+      })
+      .catch(() => false);
+    loadedFaces.set(family, p);
+  }
+  return p;
+}
 const INKS: [string, string][] = [
   ['Black ink', '#17181c'],
   ['Blue ink', '#1f3fb3'],
@@ -73,6 +98,7 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
 
   let tab: Tab = opts.startTab ?? 'draw';
   let ink = INKS[0][1];
+  let FONTS = [...FALLBACK];
   let font = FONTS[0];
   let drawn = false;
   let uploaded: ImageBitmap | null = null;
@@ -151,23 +177,38 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
     g.textBaseline = 'middle';
     g.fillText(nameInput.value.trim(), 16, target.height / 2, target.width - 32);
   };
-  for (const f of FONTS) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'sign-font';
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', f.label);
-    const c = document.createElement('canvas');
-    [c.width, c.height] = [PAD_W, 90];
-    b.append(c);
-    b.addEventListener('click', () => {
-      font = f;
-      for (const x of fontsEl.children) x.setAttribute('aria-checked', String(x === b));
-    });
-    b.setAttribute('aria-checked', String(f === font));
-    fontsEl.append(b);
-  }
-  const refreshFonts = () => FONTS.forEach((f, i) => renderTyped(fontsEl.children[i].querySelector('canvas')!, { ...f, css: f.css.replace(/\d+px/, '44px') }));
+  const buildFonts = () => {
+    fontsEl.replaceChildren();
+    for (const f of FONTS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sign-font';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-label', f.label);
+      b.title = f.label;
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [PAD_W, 90];
+      b.append(c);
+      b.addEventListener('click', () => {
+        font = f;
+        for (const x of fontsEl.children) x.setAttribute('aria-checked', String(x === b));
+      });
+      b.setAttribute('aria-checked', String(f === font));
+      fontsEl.append(b);
+    }
+  };
+  buildFonts();
+  // Swap in the bundled handwriting fonts as they arrive (same look on every device).
+  void scriptFonts().then(async (list) => {
+    const ok = await Promise.all(list.map(async ([family, url]) => ((await loadFace(family, url)) ? family : null)));
+    const fams = ok.filter((f): f is string => !!f);
+    if (!fams.length || !dlg.isConnected) return;
+    FONTS = fams.map((family) => ({ label: family, css: `64px "${family}", ${CURSIVE}` }));
+    font = FONTS[0];
+    buildFonts();
+    refreshFonts();
+  });
+  const refreshFonts = () => FONTS.forEach((f, i) => fontsEl.children[i] && renderTyped(fontsEl.children[i].querySelector('canvas')!, { ...f, css: f.css.replace(/\d+px/, '44px') }));
   nameInput.addEventListener('input', () => {
     refreshFonts();
     sync();

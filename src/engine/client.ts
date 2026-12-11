@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -190,6 +190,64 @@ export class Engine {
    * once saved): no text, vectors or annotations survive on that page. */
   redactRasterize(page: number, rects: Rect[]): Promise<void> {
     return this.doc<void>({ op: 'redactRasterize', page, rects });
+  }
+
+  textObjects(page: number): Promise<TextObjInfo[]> {
+    return this.doc<TextObjInfo[]>({ op: 'textObjects', page });
+  }
+
+  /** The topmost editable text object under a display point, or null. */
+  textObjectAt(page: number, at: Point): Promise<TextObjInfo | null> {
+    return this.doc<TextObjInfo | null>({ op: 'textObjectAt', page, at });
+  }
+
+  /** Edits existing text, or leaves the page untouched and rejects: `missing_glyphs` (the
+   * message lists the characters) or `layout_changed` (message = how many other lines would
+   * reflow; retry with `allowReflow`). Undo with a snapshot taken before. */
+  textEdit(page: number, index: number, edit: TextEdit): Promise<void> {
+    return this.doc<void>({ op: 'textEdit', page, index, edit });
+  }
+
+  /** Replaces inside text objects: everywhere, on `page`, or in the object under `at`. */
+  replaceText(query: string, replacement: string, caseSensitive: boolean, page?: number, at?: Point): Promise<ReplaceResult> {
+    return this.doc<ReplaceResult>({ op: 'replaceText', query, replacement, caseSensitive, page, at });
+  }
+
+  /** The topmost image in the page content under a display point, or null. */
+  imageObjectAt(page: number, at: Point): Promise<ImageObjInfo | null> {
+    return this.doc<ImageObjInfo | null>({ op: 'imageObjectAt', page, at });
+  }
+
+  /** Removes an image from the page content (undo: snapshot restore). */
+  imageDelete(page: number, index: number): Promise<void> {
+    return this.doc<void>({ op: 'imageDelete', page, index });
+  }
+
+  links(page: number): Promise<LinkInfo[]> {
+    return this.doc<LinkInfo[]>({ op: 'links', page });
+  }
+
+  /** URI targets only for now (page targets reject `invalid`). Resolves with the link id. */
+  linkCreate(page: number, rect: Rect, target: LinkTarget): Promise<string> {
+    return this.doc<string>({ op: 'linkCreate', page, rect, target });
+  }
+
+  linkUpdate(id: string, target: LinkTarget): Promise<void> {
+    return this.doc<void>({ op: 'linkUpdate', linkId: id, target });
+  }
+
+  /** Hidden until the next save removes it; `linkRestore` brings it back. */
+  linkDelete(id: string): Promise<void> {
+    return this.doc<void>({ op: 'linkDelete', linkId: id });
+  }
+
+  linkRestore(id: string): Promise<void> {
+    return this.doc<void>({ op: 'linkRestore', linkId: id });
+  }
+
+  /** Registers a bundled TrueType font (`"Family|style"`) with the active document. */
+  fontLoad(key: string, bytes: ArrayBuffer): Promise<void> {
+    return this.doc<void>({ op: 'fontLoad', key, bytes }, [bytes]);
   }
 
   pageSizes(): Promise<PageSizes> {

@@ -3,6 +3,39 @@
 import { PDFDocument, StandardFonts, PDFName, PDFNumber, PDFString, degrees } from 'pdf-lib';
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
+
+/** Minimal PNG encoder (RGB, 8-bit) for fixture images. */
+function png(w, h, pixel) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) raw.set(pixel(x, y), y * (w * 3 + 1) + 1 + x * 3);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -134,6 +167,55 @@ async function save(d, name) {
   p.drawText('Second secret line', { x: 72, y: 670, size: 20, font });
   p.setRotation(degrees(90));
   await save(d, 'rotated-lines.pdf');
+}
+
+// photo.png: an image to insert (wider than tall, two colours)
+writeFileSync(join(out, 'photo.png'), png(160, 100, (x) => (x < 80 ? [229, 72, 77] : [61, 99, 255])));
+console.log('wrote photo.png');
+
+// scan.pdf: one page that is only an image (no text objects), like a scan
+{
+  const [d] = await doc();
+  const p = d.addPage(LETTER);
+  const img = await d.embedPng(png(120, 80, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? [40, 90, 200] : [230, 230, 240]));
+  p.drawImage(img, { x: 100, y: 500, width: 300, height: 200 });
+  await save(d, 'scan.pdf');
+}
+
+// links.pdf: 2 pages; page 1 has a web link and a link to page 2
+{
+  const [d, font] = await doc();
+  const p1 = d.addPage(LETTER);
+  const p2 = d.addPage(LETTER);
+  p1.drawText('Visit example.com', { x: 72, y: 700, size: 18, font });
+  p1.drawText('Go to page 2', { x: 72, y: 650, size: 18, font });
+  p2.drawText('Second page', { x: 72, y: 700, size: 18, font });
+  const ctx = d.context;
+  const uri = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 695, 240, 718], Border: [0, 0, 0], A: { S: 'URI', URI: PDFString.of('https://example.com/') } }));
+  const go = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 645, 200, 668], Border: [0, 0, 0], Dest: [p2.ref, PDFName.of('Fit')] }));
+  p1.node.set(PDFName.of('Annots'), ctx.obj([uri, go]));
+  await save(d, 'links.pdf');
+}
+
+// real-text.pdf: text the way real generators write it — TJ-kerned words without space
+// characters, word/char spacing and horizontal scaling, a line rotated in the content, and an
+// invisible OCR-style layer (Tr 3).
+{
+  const [d, font] = await doc();
+  const p = d.addPage(LETTER);
+  const name = p.node.newFontDictionary('F1', font.ref);
+  const raw = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const ops = raw(`
+    BT /${name} 18 Tf 1 0 0 1 72 700 Tm [(Hello) -333 (world) -333 (of) -333 (science.)] TJ ET
+    BT /${name} 14 Tf 10 Tw 1 0 0 1 72 650 Tm (Justified words here) Tj ET
+    BT /${name} 14 Tf 150 Tz 2 Tc 1 0 0 1 72 610 Tm (Wide spaced) Tj ET
+    BT /${name} 16 Tf 0 1 -1 0 500 300 Tm (Rotated line) Tj ET
+    BT 3 Tr /${name} 12 Tf 1 0 0 1 72 400 Tm (Invisible OCR layer) Tj ET
+    BT 0 Tr /${name} 14 Tf 0 Tw 100 Tz 0 Tc 1 0 0 1 72 360 Tm (Plain editable line) Tj ET
+  `);
+  const stream = d.context.flateStream(ops);
+  p.node.set(PDFName.of('Contents'), d.context.register(stream));
+  await save(d, 'real-text.pdf');
 }
 
 // corrupt.pdf: truncated three-pages.pdf

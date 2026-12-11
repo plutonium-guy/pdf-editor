@@ -2,18 +2,23 @@
 //! Plain Rust (natively testable) plus a thin wasm-bindgen layer in `wasm`.
 
 mod annot;
+mod content;
 mod document;
 mod error;
+mod fonts;
 mod forms;
 mod geom;
+mod links;
 mod pages;
 mod redact;
 mod text;
 mod text_select;
 
 pub use annot::{AnnotData, AnnotInfo, AnnotKind, ImageData, Point, Rect};
+pub use content::{ImageObjInfo, ReplaceResult, TextEdit, TextObjInfo};
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
+pub use links::{LinkInfo, LinkTarget};
 pub use forms::{FieldInfo, FieldKind};
 pub use pages::Snapshot;
 pub use redact::REDACT_DPI;

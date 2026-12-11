@@ -2,6 +2,13 @@ import './styles.css';
 import { Engine } from './engine/client';
 import { AnnotStore } from './edit/annotations';
 import { FormStore } from './edit/forms';
+import { FontLibrary } from './edit/fonts';
+import { setSignatureFonts } from './ui/sign/sign-dialog';
+import { ContentStore } from './edit/content';
+import { EditTextLayer } from './ui/annotate/edit-text';
+import { LinkStore } from './edit/links';
+import { LinkLayer } from './ui/annotate/links';
+import { ImageTools } from './ui/annotate/images';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -53,6 +60,16 @@ setupSave(app);
 
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;
+const fontLibrary = new FontLibrary(import.meta.env.BASE_URL + 'fonts/');
+setSignatureFonts(async () => {
+  const list = await fontLibrary.families();
+  const out: [string, string][] = [];
+  for (const f of list.filter((x) => x.category === 'script')) {
+    const url = await fontLibrary.url(f.family);
+    if (url) out.push([f.family, url]);
+  }
+  return out;
+});
 const annotTools = new AnnotateTools(app.ribbon);
 const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
 const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, () => app.ribbon.activeTab === 'annotate');
@@ -64,6 +81,16 @@ const properties = new PropertiesPanel(app.rightPanel, () => store, selection, (
   annotTools.setTool('select');
   viewer.goTo(page);
   selection.select(id);
+}, fontLibrary);
+annotTools.onChange((t) => {
+  if (t !== 'whiteout') return;
+  try {
+    if (localStorage.getItem('pdf-editor.whiteout-hint')) return;
+    localStorage.setItem('pdf-editor.whiteout-hint', '1');
+  } catch {
+    // storage blocked: show the hint every time
+  }
+  showToast('Whiteout covers content; it doesn’t remove it. Use Redact to remove content for good.');
 });
 app.ribbon.onChange(() => {
   layer.syncCursor();
@@ -74,12 +101,55 @@ let forms: FormStore | null = null;
 const formsTab = new FormsTab(app, viewer, () => forms);
 
 const pagesTab = new PagesTab(app, viewer, render);
+new ImageTools(app, viewer, () => store, annotTools, selection);
+
+// Existing content (text objects): edited in place from the Annotate tab's "Edit text" tool.
+let content: ContentStore | null = null;
+let links: LinkStore | null = null;
+const linkLayer = new LinkLayer(viewer, annotTools, () => links, () => app.ribbon.activeTab === 'annotate');
+app.ribbon.onChange(() => void linkLayer.draw());
+new EditTextLayer(viewer, annotTools, () => app.engineNow, () => content, fontLibrary, () => app.ribbon.activeTab === 'annotate');
 
 // Redaction: marks per open document; nothing touches the PDF until "Apply redactions".
 let redactions: RedactionMarks | null = null;
 const redactTools = new RedactTools(app, viewer, () => redactions);
 const redactLayer = new RedactLayer(viewer, () => redactions, redactTools, () => app.engineNow);
 app.ribbon.onChange(() => redactLayer.syncCursor());
+search.onReplace = async (query, caseSensitive, replacement, hit, total) => {
+  const c = content;
+  const eng = app.engineNow;
+  if (!c || !eng) return;
+  // Fonts embedded as subsets often lack the replacement's characters: have bundled
+  // fallbacks ready (cached after the first replace).
+  try {
+    for (const f of ['Liberation Sans', 'Liberation Serif', 'Liberation Mono']) await fontLibrary.ensure(eng, f, false, false);
+  } catch {
+    // offline and not cached: replacements that need a fallback are reported as missing
+  }
+  const at = hit ? ([hit.rects[0][0] + hit.rects[0][2] / 2, hit.rects[0][1] + hit.rects[0][3] / 2] as [number, number]) : undefined;
+  try {
+    const r = await c.replace(query, replacement, caseSensitive, hit?.page, at);
+    if (hit) {
+      if (!r.replaced)
+        showToast(
+          r.missing
+            ? 'This match can’t be replaced: no font has those characters.'
+            : r.skipped
+              ? 'Replacing this would change the spacing of other lines; edit the line with Edit text instead.'
+              : 'This match spans several text runs and can’t be replaced.',
+        );
+      return;
+    }
+    const spans = Math.max(0, total - r.replaced - r.missing - r.skipped);
+    const parts = [`Replaced ${r.replaced} match${r.replaced === 1 ? '' : 'es'}.`];
+    if (spans) parts.push(`${spans} span several text runs and were skipped.`);
+    if (r.skipped) parts.push(`${r.skipped} would change the spacing of other lines and were skipped (edit them one by one).`);
+    if (r.missing) parts.push(`${r.missing} need characters no font here has.`);
+    showToast(parts.join(' '));
+  } catch (e) {
+    showToast(`Couldn't replace: ${(e as { message?: string }).message ?? e}`, 'error');
+  }
+};
 redactTools.onReveal = (m) => {
   viewer.goTo(m.page);
   redactLayer.flash(m.id);
@@ -177,10 +247,25 @@ app.on('docOpened', async (doc) => {
     thumbs.invalidate(pages);
     pagesTab.invalidate(pages);
   });
+  store.prepare = async (d) => {
+    if (!d.fontFamily || (d.kind !== 'text' && d.kind !== 'stamp')) return;
+    try {
+      if (!(await fontLibrary.ensure(engine, d.fontFamily, d.kind === 'stamp' || !!d.bold, !!d.italic))) throw new Error('font unavailable');
+      // A stamp's "by … · date" line uses the regular face.
+      if (d.kind === 'stamp' && d.text?.includes('\n')) await fontLibrary.ensure(engine, d.fontFamily, false, false);
+    } catch {
+      // Offline before the font was ever downloaded: use the built-in font rather than fail.
+      d.fontFamily = null;
+      showToast('Couldn’t load the font, so the built-in one was used.');
+    }
+  };
   store.onChange(() => {
     selectionLayer.draw();
     void properties.render();
   });
+  content = new ContentStore(app);
+  links = new LinkStore(engine, app);
+  links.onChange(() => void linkLayer.draw());
   forms = new FormStore(engine, app, (pages) => {
     viewer.refresh(pages);
     thumbs.invalidate(pages);
@@ -216,12 +301,19 @@ app.on('docOpened', async (doc) => {
 app.on('docChanged', async (doc) => {
   const keep = viewer.currentPage();
   selection.select(null);
-  search.reset();
-  viewer.load(doc.info.pageSizes);
-  thumbs.load(doc.info.pageSizes);
-  viewer.goTo(Math.min(keep, doc.info.pageCount - 1));
+  if (app.lastReloadChangedPages) {
+    search.reset();
+    viewer.load(doc.info.pageSizes);
+    thumbs.load(doc.info.pageSizes);
+    viewer.goTo(Math.min(keep, doc.info.pageCount - 1));
+  } else {
+    // Same pages (text edit, form values…): re-render in place, no flicker.
+    viewer.refresh();
+    thumbs.invalidate();
+  }
   store?.invalidateAll();
   forms?.invalidateAll();
+  links?.invalidateAll();
   pagesTab.reload();
   // Marks are tied to page positions; other page changes would misplace them.
   if (redactions?.count && !redactReload && app.lastReloadChangedPages) {
@@ -236,6 +328,8 @@ app.on('docChanged', async (doc) => {
 });
 app.on('docClosed', () => {
   store = null;
+  content = null;
+  links = null;
   forms = null;
   formsTab.reset();
   pagesTab.reload();

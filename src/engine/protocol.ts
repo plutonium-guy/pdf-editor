@@ -8,6 +8,8 @@ export type CoreErrorCode =
   | 'page_out_of_range'
   | 'invalid'
   | 'pdfium'
+  | 'missing_glyphs'
+  | 'layout_changed'
   | 'engine_crashed';
 
 export interface EngineError {
@@ -75,6 +77,10 @@ export interface AnnotData {
   fill: string | null;
   text: string | null;
   fontSize: number | null;
+  /** Bundled font family for text / stamps (loaded with `fontLoad`); Helvetica otherwise. */
+  fontFamily?: string | null;
+  bold?: boolean;
+  italic?: boolean;
   /** Quarter turns clockwise applied by page rotations since it was drawn (engine-managed). */
   rotation?: number;
   /** Never returned by annotList (kept engine-side). */
@@ -118,6 +124,56 @@ export interface FieldInfo {
 
 export type PageSizes = [number, number][];
 
+/** A text object already in the PDF (display space). */
+export interface TextObjInfo {
+  index: number;
+  rect: Rect;
+  text: string;
+  font: string;
+  size: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  editable: boolean;
+  /** Bundled family closest to `font`. */
+  closest: string;
+}
+
+export interface TextEdit {
+  text: string;
+  size?: number;
+  color?: string;
+  fontFamily?: string;
+  bold?: boolean;
+  italic?: boolean;
+  /** Accept that other lines on the page reflow (the engine can't keep their spacing). */
+  allowReflow?: boolean;
+}
+
+export interface ReplaceResult {
+  replaced: number;
+  /** Left alone: no font could show the replacement. */
+  missing: number;
+  /** Left alone: editing them would have reflowed other lines. */
+  skipped: number;
+}
+
+export interface ImageObjInfo {
+  index: number;
+  rect: Rect;
+}
+
+export type LinkTarget = { kind: 'uri'; value: string } | { kind: 'page'; value: number } | { kind: 'other'; value: string };
+
+export interface LinkInfo {
+  id: string;
+  page: number;
+  rect: Rect;
+  target: LinkTarget;
+}
+
+
+
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'close'; docId: number }
@@ -139,6 +195,18 @@ export type Request =
   | { id: number; op: 'formSetChecked'; docId: number; fieldId: string; on: boolean }
   | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
   | { id: number; op: 'pageSizes'; docId: number }
+  | { id: number; op: 'textObjects'; docId: number; page: number }
+  | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
+  | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }
+  | { id: number; op: 'links'; docId: number; page: number }
+  | { id: number; op: 'imageObjectAt'; docId: number; page: number; at: Point }
+  | { id: number; op: 'imageDelete'; docId: number; page: number; index: number }
+  | { id: number; op: 'linkCreate'; docId: number; page: number; rect: Rect; target: LinkTarget }
+  | { id: number; op: 'linkUpdate'; docId: number; linkId: string; target: LinkTarget }
+  | { id: number; op: 'linkDelete'; docId: number; linkId: string }
+  | { id: number; op: 'linkRestore'; docId: number; linkId: string }
+  | { id: number; op: 'replaceText'; docId: number; query: string; replacement: string; caseSensitive: boolean; page?: number; at?: Point }
+  | { id: number; op: 'fontLoad'; docId: number; key: string; bytes: ArrayBuffer }
   | { id: number; op: 'redactRasterize'; docId: number; page: number; rects: Rect[] }
   | { id: number; op: 'deletePages'; docId: number; pages: number[] }
   | { id: number; op: 'rotatePages'; docId: number; pages: number[]; turns: number }

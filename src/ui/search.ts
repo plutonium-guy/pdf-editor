@@ -33,6 +33,9 @@ export class Search {
   private seq = 0;
   private hitEls: HTMLElement[][] = [];
   onResults: (hits: Hit[]) => void = () => {};
+  /** Replaces the current match (`hit`) or, with `hit` null, every match. Resolves after the
+   * document changed; the search then runs again. */
+  onReplace: (query: string, caseSensitive: boolean, replacement: string, hit: Hit | null, total: number) => Promise<void> = async () => {};
 
   constructor(private getEngine: () => Promise<Engine>, private viewer: Viewer, container: HTMLElement) {
     this.bar = document.createElement('div');
@@ -46,7 +49,13 @@ export class Search {
       <button type="button" class="icon-btn sm" data-act="case" aria-label="Match case" aria-pressed="false" title="Match case"><span class="aa">Aa</span></button>
       <button type="button" class="icon-btn sm" data-act="prev" aria-label="Previous match" title="Previous (⇧Enter)">${icon('chevUp', 16)}</button>
       <button type="button" class="icon-btn sm" data-act="next" aria-label="Next match" title="Next (Enter)">${icon('chevDown', 16)}</button>
-      <button type="button" class="icon-btn sm" data-act="close" aria-label="Close search" title="Close (Esc)">${icon('close', 16)}</button>`;
+      <button type="button" class="icon-btn sm" data-act="replace-toggle" aria-label="Find and replace" aria-expanded="false" title="Find and replace">${icon('editText', 16)}</button>
+      <button type="button" class="icon-btn sm" data-act="close" aria-label="Close search" title="Close (Esc)">${icon('close', 16)}</button>
+      <div class="replace-row" hidden>
+        <input type="text" aria-label="Replace with" placeholder="Replace with" spellcheck="false" />
+        <button type="button" class="btn sm" data-act="replace">Replace</button>
+        <button type="button" class="btn sm" data-act="replace-all">Replace all</button>
+      </div>`;
     container.append(this.bar);
     this.input = this.bar.querySelector('input')!;
     this.countEl = this.bar.querySelector('.search-count')!;
@@ -68,6 +77,34 @@ export class Search {
     this.bar.querySelector('[data-act=prev]')!.addEventListener('click', () => this.step(-1));
     this.bar.querySelector('[data-act=next]')!.addEventListener('click', () => this.step(1));
     this.bar.querySelector('[data-act=close]')!.addEventListener('click', () => this.close());
+    const row = this.bar.querySelector<HTMLElement>('.replace-row')!;
+    const toggle = this.bar.querySelector<HTMLElement>('[data-act=replace-toggle]')!;
+    const replaceInput = row.querySelector('input')!;
+    toggle.addEventListener('click', () => {
+      row.hidden = !row.hidden;
+      toggle.setAttribute('aria-expanded', String(!row.hidden));
+      if (!row.hidden) replaceInput.focus();
+    });
+    const replace = async (all: boolean) => {
+      if (this.input.value !== this.ranQuery) await this.run();
+      const hit = all ? null : this.hits[this.index] ?? null;
+      if (!this.hits.length || (!all && !hit)) return;
+      await this.onReplace(this.ranQuery, this.caseSensitive, replaceInput.value, hit, all ? this.hits.length : 1);
+      const keep = this.index;
+      await this.run();
+      if (!all && this.hits.length) this.goto(Math.min(keep, this.hits.length - 1));
+    };
+    row.querySelector('[data-act=replace]')!.addEventListener('click', () => void replace(false));
+    row.querySelector('[data-act=replace-all]')!.addEventListener('click', () => void replace(true));
+    replaceInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void replace(e.metaKey || e.ctrlKey);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.close();
+      }
+    });
     this.caseBtn.addEventListener('click', () => {
       this.caseSensitive = !this.caseSensitive;
       this.caseBtn.setAttribute('aria-pressed', String(this.caseSensitive));

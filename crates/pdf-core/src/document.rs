@@ -18,6 +18,7 @@ pub(crate) fn load<'a>(pdfium: &'a Pdfium, bytes: Vec<u8>, password: Option<&str
 pub struct Document<'a> {
     pub(crate) doc: PdfDocument<'a>,
     pub(crate) annots: crate::annot::AnnotMap,
+    pub(crate) fonts: crate::fonts::FontRegistry,
     pub(crate) pdfium: &'a Pdfium,
     password: Option<String>,
     /// Set when objects were removed or replaced: PDFium still writes unreferenced objects
@@ -39,7 +40,7 @@ impl<'a> Document<'a> {
             return Err(CoreError::TooLarge);
         }
         let doc = load(pdfium, bytes, password)?;
-        Ok(Document { doc, annots: Default::default(), pdfium, password: password.map(str::to_string), garbage: false })
+        Ok(Document { doc, annots: Default::default(), fonts: Default::default(), pdfium, password: password.map(str::to_string), garbage: false })
     }
 
     pub(crate) fn password(&self) -> Option<&str> {

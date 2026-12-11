@@ -166,6 +166,70 @@ impl PdfDoc {
         self.doc.flattened_copy().map_err(js)
     }
 
+    pub fn font_load(&mut self, key: &str, bytes: Vec<u8>) -> Result<(), JsError> {
+        self.doc.font_load(key, bytes).map_err(js)
+    }
+
+    // --- existing content ---
+
+    pub fn text_objects(&self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.text_objects(page).map_err(js)?)
+    }
+
+    pub fn text_object_at(&self, page: u32, x: f32, y: f32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.text_object_at(page, [x, y]).map_err(js)?)
+    }
+
+    /// Applies cleanly or leaves the page untouched (missing_glyphs / layout_changed).
+    pub fn text_edit(&mut self, page: u32, index: u32, edit: JsValue) -> Result<(), JsError> {
+        let e: crate::TextEdit = serde_wasm_bindgen::from_value(edit).map_err(|e| js(CoreError::Invalid(format!("bad edit: {e}"))))?;
+        self.doc.text_edit(page, index, &e).map_err(js)
+    }
+
+    /// `at` = [x, y] limits the replacement to the text object under that point on `page`.
+    pub fn replace_text(&mut self, query: &str, replacement: &str, case_sensitive: bool, page: Option<u32>, at: Option<Vec<f32>>) -> Result<JsValue, JsError> {
+        let at = at.filter(|a| a.len() == 2).map(|a| [a[0], a[1]]);
+        to_js(&self.doc.replace_text_at(query, replacement, case_sensitive, page, at).map_err(js)?)
+    }
+
+
+    pub fn image_objects(&self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.image_objects(page).map_err(js)?)
+    }
+
+    pub fn image_object_at(&self, page: u32, x: f32, y: f32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.image_object_at(page, [x, y]).map_err(js)?)
+    }
+
+    pub fn image_delete(&mut self, page: u32, index: u32) -> Result<(), JsError> {
+        self.doc.image_delete(page, index).map_err(js)
+    }
+
+    // --- links ---
+
+    pub fn links(&mut self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.links(page).map_err(js)?)
+    }
+
+    pub fn link_create(&mut self, page: u32, rect: Vec<f32>, target: JsValue) -> Result<String, JsError> {
+        let t: crate::LinkTarget = serde_wasm_bindgen::from_value(target).map_err(|e| js(CoreError::Invalid(format!("bad target: {e}"))))?;
+        let r = <[f32; 4]>::try_from(rect.as_slice()).map_err(|_| js(CoreError::Invalid("bad rect".into())))?;
+        self.doc.link_create(page, r, &t).map_err(js)
+    }
+
+    pub fn link_update(&mut self, id: &str, target: JsValue) -> Result<(), JsError> {
+        let t: crate::LinkTarget = serde_wasm_bindgen::from_value(target).map_err(|e| js(CoreError::Invalid(format!("bad target: {e}"))))?;
+        self.doc.link_update(id, &t).map_err(js)
+    }
+
+    pub fn link_delete(&mut self, id: &str) -> Result<(), JsError> {
+        self.doc.link_delete(id).map_err(js)
+    }
+
+    pub fn link_restore(&mut self, id: &str) -> Result<(), JsError> {
+        self.doc.link_restore(id).map_err(js)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

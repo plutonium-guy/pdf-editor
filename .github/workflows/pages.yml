@@ -33,6 +33,7 @@ jobs:
       - run: npm ci
       # PDFium WASM build + patched pdfium-render (sha256-pinned)
       - run: npm run fetch:pdfium
+      - run: npm run fetch:fonts
       - run: npm run build:core
       - run: npm run build # includes the size gate
       - uses: actions/upload-pages-artifact@v3

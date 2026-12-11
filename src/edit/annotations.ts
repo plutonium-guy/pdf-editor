@@ -24,6 +24,8 @@ export class AnnotStore {
   /** Pixels of images created in this session; the engine never returns them. */
   private images = new Map<string, ImageData>();
   private listeners: ((pages: number[]) => void)[] = [];
+  /** Runs before data reaches the engine (e.g. loads the chosen font). */
+  prepare: (data: AnnotData) => Promise<void> = async () => {};
 
   constructor(
     private engine: Engine,
@@ -100,6 +102,7 @@ export class AnnotStore {
       label: `Add ${KIND_LABEL[data.kind]}`,
       ids,
       do: async () => {
+        await this.prepare(data);
         id = await this.engine.annotCreate(page, data, id);
         if (!ids.length) ids.push(id);
         if (data.image) this.images.set(id, data.image);
@@ -121,11 +124,41 @@ export class AnnotStore {
       label: `Change ${KIND_LABEL[a.kind]}`,
       ids: [id],
       do: async () => {
+        await this.prepare(data);
         await this.engine.annotUpdate(id, data);
         await this.changed(a.page);
       },
       undo: async () => {
+        await this.prepare(old);
         await this.engine.annotUpdate(id, old);
+        await this.changed(a.page);
+      },
+    });
+  }
+
+  /**
+   * Changes some properties of an own annotation. The patch is merged into the data current
+   * when the command runs, so quick successive changes (font, then bold) all stick.
+   */
+  async patch(id: string, patch: Partial<AnnotData>): Promise<void> {
+    const a = this.require(id);
+    let old: AnnotData | null = null;
+    let next: AnnotData | null = null;
+    await this.history.push({
+      label: `Change ${KIND_LABEL[a.kind]}`,
+      ids: [id],
+      do: async () => {
+        if (!next) {
+          old = this.find(id)?.data ?? a.data!;
+          next = { ...old, ...patch };
+        }
+        await this.prepare(next);
+        await this.engine.annotUpdate(id, next);
+        await this.changed(a.page);
+      },
+      undo: async () => {
+        await this.prepare(old!);
+        await this.engine.annotUpdate(id, old!);
         await this.changed(a.page);
       },
     });
@@ -164,6 +197,7 @@ export class AnnotStore {
       undo: async () => {
         if (a.own && a.data) {
           const image = this.images.get(id);
+          await this.prepare(image ? { ...a.data, image } : a.data);
           await this.engine.annotCreate(a.page, image ? { ...a.data, image } : a.data, id);
           if (a.contents) await this.engine.annotSetContents(id, a.contents);
         } else {

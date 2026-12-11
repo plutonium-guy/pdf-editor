@@ -1,4 +1,5 @@
 /** Sign tab: add / reuse / delete signatures, initials and date; click-to-place mode. */
+import { DEFAULT_FAMILY } from '../../edit/fonts';
 import type { AnnotStore } from '../../edit/annotations';
 import type { AnnotData, ImageData as RgbaImage, Point, Rect } from '../../engine/protocol';
 import { icon } from '../icons';
@@ -179,7 +180,7 @@ export class SignTools {
     const base = { rects: [] as Rect[], paths: [] as Point[][], opacity: 1, width: 1, fill: null };
     const data: AnnotData = p.kind === 'image'
       ? { ...base, kind: 'image', rect, color: '#000000', text: null, fontSize: null, image: p.image }
-      : { ...base, kind: 'text', rect, color: '#17181c', text: p.text, fontSize: DATE_SIZE };
+      : { ...base, kind: 'text', rect, color: '#17181c', text: p.text, fontSize: DATE_SIZE, fontFamily: DEFAULT_FAMILY };
     this.disarm();
     this.annotTools.setTool('select');
     void store.create(page, data).then((id) => this.selection.select(id));
