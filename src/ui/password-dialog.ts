@@ -1,9 +1,11 @@
 import { icon } from './icons';
+import { showToast } from './toast';
 
 /**
  * Asks for a password. `attempt` is called with each entry; it resolves true when the
  * password worked, false when it was wrong (dialog shows "Wrong password" and stays open).
- * Resolves true on success, false on cancel.
+ * Resolves true on success, false on cancel. Any other error (corrupt file, engine failure)
+ * closes the dialog with an error message and resolves false.
  */
 export function askPassword(fileName: string, attempt: (pw: string) => Promise<boolean>): Promise<boolean> {
   const dlg = document.createElement('dialog');
@@ -46,7 +48,14 @@ export function askPassword(fileName: string, attempt: (pw: string) => Promise<b
       e.preventDefault();
       openBtn.disabled = true;
       error.hidden = true;
-      const ok = await attempt(input.value);
+      let ok: boolean;
+      try {
+        ok = await attempt(input.value);
+      } catch (err) {
+        const msg = (err as { message?: string }).message;
+        showToast(`Couldn’t open this file${msg ? `: ${msg}` : '.'}`, 'error');
+        return finish(false);
+      }
       openBtn.disabled = false;
       if (ok) finish(true);
       else {

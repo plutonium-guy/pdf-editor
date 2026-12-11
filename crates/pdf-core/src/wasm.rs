@@ -64,12 +64,7 @@ impl PdfDoc {
 
     /// Flat `[w0, h0, w1, h1, ...]` in displayed points.
     pub fn page_sizes(&self) -> Result<Vec<f32>, JsError> {
-        let mut out = Vec::with_capacity(self.doc.page_count() as usize * 2);
-        for i in 0..self.doc.page_count() {
-            let (w, h) = self.doc.page_size(i).map_err(js)?;
-            out.extend([w, h]);
-        }
-        Ok(out)
+        Ok(self.doc.page_sizes().map_err(js)?.into_iter().flat_map(|(w, h)| [w, h]).collect())
     }
 
     pub fn encrypted(&self) -> bool {

@@ -7,6 +7,68 @@ export const fitIn = (boxW: number, boxH: number) => (w: number, h: number) => M
 const fit = fitIn(THUMB_W, THUMB_H);
 
 /**
+ * Rendered-thumbnail bookkeeping: least recently shown first; thumbnails on (or near) screen
+ * are never evicted, even if that keeps more than `max`.
+ */
+export class ThumbLru {
+  private order = new Map<number, true>();
+  private visible = new Set<number>();
+
+  constructor(private max: number) {}
+
+  has(i: number): boolean {
+    return this.order.has(i);
+  }
+
+  /** Marks `i` most recently shown. */
+  touch(i: number): void {
+    if (!this.order.has(i)) return;
+    this.order.delete(i);
+    this.order.set(i, true);
+  }
+
+  setVisible(i: number, on: boolean): void {
+    if (on) this.visible.add(i);
+    else this.visible.delete(i);
+  }
+
+  isVisible(i: number): boolean {
+    return this.visible.has(i);
+  }
+
+  visibleSet(): Set<number> {
+    return new Set(this.visible);
+  }
+
+  /** Records a finished render; returns the thumbnails to release. */
+  rendered(i: number): number[] {
+    this.order.delete(i);
+    this.order.set(i, true);
+    const out: number[] = [];
+    for (const k of this.order.keys()) {
+      if (this.order.size <= this.max) break;
+      if (k === i || this.visible.has(k)) continue;
+      this.order.delete(k);
+      out.push(k);
+    }
+    return out;
+  }
+
+  delete(i: number): void {
+    this.order.delete(i);
+  }
+
+  keys(): number[] {
+    return [...this.order.keys()];
+  }
+
+  clear(): void {
+    this.order.clear();
+    this.visible.clear();
+  }
+}
+
+/**
  * Renders page canvases lazily as they scroll into view, keeping at most `max` bitmaps
  * (least recently shown are released). Used by the thumbnail panel and the Pages grid.
  */
@@ -14,7 +76,7 @@ export class LazyThumbs {
   private canvases: HTMLCanvasElement[] = [];
   private items: HTMLElement[] = [];
   private sizes: [number, number][] = [];
-  private lru = new Map<number, true>();
+  private lru: ThumbLru;
   private scheduler: RenderScheduler;
   private observer: IntersectionObserver;
 
@@ -23,6 +85,7 @@ export class LazyThumbs {
     private opts: { max: number; fit: (w: number, h: number) => number; root?: Element | null; margin?: string },
   ) {
     this.scheduler = new RenderScheduler(render);
+    this.lru = new ThumbLru(opts.max);
     this.observer = new IntersectionObserver((entries) => this.onIntersect(entries), {
       root: opts.root ?? null,
       rootMargin: opts.margin ?? '300px 0px',
@@ -57,7 +120,7 @@ export class LazyThumbs {
 
   /** Drops cached bitmaps so they re-render (after an edit). */
   invalidate(pages?: number[]): void {
-    for (const i of pages ?? [...this.lru.keys()]) this.release(i);
+    for (const i of pages ?? this.lru.keys()) this.release(i);
     for (const b of this.items) {
       this.observer.unobserve(b);
       this.observer.observe(b);
@@ -75,13 +138,17 @@ export class LazyThumbs {
   }
 
   private onIntersect(entries: IntersectionObserverEntry[]): void {
+    let left = false;
     for (const e of entries) {
-      if (!e.isIntersecting) continue;
       const i = this.items.indexOf(e.target as HTMLElement);
       if (i < 0) continue;
+      this.lru.setVisible(i, e.isIntersecting);
+      if (!e.isIntersecting) {
+        left = true;
+        continue;
+      }
       if (this.lru.has(i)) {
-        this.lru.delete(i);
-        this.lru.set(i, true);
+        this.lru.touch(i);
         continue;
       }
       const [w, h] = this.sizes[i];
@@ -95,10 +162,11 @@ export class LazyThumbs {
         canvas.getContext('2d')!.drawImage(bmp, 0, 0);
         bmp.close();
         canvas.dataset.rendered = 'true';
-        this.lru.set(i, true);
-        while (this.lru.size > this.opts.max) this.release(this.lru.keys().next().value!);
+        for (const k of this.lru.rendered(i)) this.release(k);
       });
     }
+    // Scrolled past: drop renders that haven't started for thumbnails no longer near the view.
+    if (left) this.scheduler.cancelAllExcept(this.lru.visibleSet());
   }
 }
 

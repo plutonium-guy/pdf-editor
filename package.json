@@ -10,7 +10,7 @@
     "build:core": "scripts/build-core.sh",
     "fixtures": "node scripts/make-fixtures.mjs",
     "dev": "vite --port 5321",
-    "build": "tsc --noEmit && vite build && node scripts/sw-manifest.mjs",
+    "build": "node scripts/ensure-engine.mjs && tsc --noEmit && vite build && node scripts/sw-manifest.mjs && node scripts/size-check.mjs",
     "preview": "vite preview --port 5322",
     "size": "node scripts/size-check.mjs",
     "test": "vitest run",

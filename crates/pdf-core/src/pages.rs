@@ -57,8 +57,15 @@ impl Document<'_> {
         Ok(())
     }
 
+    /// Displayed sizes without loading each page (PDFium reads them from the page tree).
     pub fn page_sizes(&self) -> Result<Vec<(f32, f32)>, CoreError> {
-        (0..self.page_count()).map(|i| self.page_size(i)).collect()
+        let pages = self.doc.pages();
+        (0..pages.len())
+            .map(|i| {
+                let r = pages.page_size(i)?;
+                Ok((r.width().value, r.height().value))
+            })
+            .collect()
     }
 
     fn check_pages(&self, pages: &[u32]) -> Result<Vec<u32>, CoreError> {
