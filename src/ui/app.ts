@@ -152,6 +152,11 @@ export class App {
     return true;
   }
 
+  /** Hook for unsaved-changes tracking (edits arrive in later plans). */
+  markSaved(): void {
+    this.root.dataset.dirty = 'false';
+  }
+
   closeDoc(): void {
     this.doc = null;
     this.titleEl.textContent = 'PDF Editor';

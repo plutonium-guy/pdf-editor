@@ -2,6 +2,7 @@ import './styles.css';
 import { Engine } from './engine/client';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
+import { setupSave } from './ui/save';
 import { renderOutline, Search } from './ui/search';
 import { SidePanel } from './ui/side-panel';
 import { Thumbnails } from './ui/thumbnails';
@@ -24,6 +25,7 @@ viewer.on('pageChange', (p) => thumbs.setCurrent(p));
 search.onResults = (hits) => side.setVisible('results', hits.length > 0);
 
 setupViewTools(app, viewer, { onSearch: () => search.open() });
+setupSave(app);
 
 app.on('docOpened', async (doc) => {
   search.reset();
