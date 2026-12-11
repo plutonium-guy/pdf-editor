@@ -91,6 +91,11 @@ export class History {
     });
   }
 
+  /** Runs `fn` after every queued command, without recording it (e.g. saving). */
+  run<T>(fn: () => Promise<T>): Promise<T> {
+    return this.enqueue(fn);
+  }
+
   canUndo(): boolean {
     return this.done.length > 0;
   }

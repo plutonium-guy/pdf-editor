@@ -17,6 +17,8 @@ const title = (a: AnnotInfo) => {
 export class PropertiesPanel {
   private el: HTMLElement;
   private renderSeq = 0;
+  /** Listing every page waits until the first pages have rendered (see `allowComments`). */
+  private commentsAllowed = false;
 
   constructor(
     private panel: HTMLElement,
@@ -47,9 +49,16 @@ export class PropertiesPanel {
     const active = document.activeElement as HTMLElement | null;
     if (a && active && this.el.contains(active) && active.dataset.for === a.id) return;
     if (a) return this.renderAnnot(store, a);
+    if (!this.commentsAllowed) return this.renderComments(null);
     const all = await store.listAll(this.pageCount());
     if (seq !== this.renderSeq || this.selection.selected) return;
     this.renderComments(all);
+  }
+
+  /** Call on open (false) and once the first pages are on screen (true). */
+  allowComments(on: boolean): void {
+    this.commentsAllowed = on;
+    if (on) void this.render();
   }
 
   focusComment(): void {
@@ -137,7 +146,12 @@ export class PropertiesPanel {
     const commit = () => {
       if (store.find(a.id) && ta.value !== (store.find(a.id)!.contents ?? '')) void store.setContents(a.id, ta.value);
     };
-    ta.addEventListener('blur', commit);
+    // Marks typed-but-uncommitted text so closing the tab still asks first.
+    ta.addEventListener('input', () => (ta.dataset.pending = String(ta.value !== (a.contents ?? ''))));
+    ta.addEventListener('blur', () => {
+      delete ta.dataset.pending;
+      commit();
+    });
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -168,13 +182,20 @@ export class PropertiesPanel {
     el.append(del);
   }
 
-  private renderComments(all: AnnotInfo[]): void {
+  private renderComments(all: AnnotInfo[] | null): void {
     const el = this.el;
     el.replaceChildren();
     const h = document.createElement('h2');
     h.className = 'props-title';
     h.textContent = 'Comments';
     el.append(h);
+    if (!all) {
+      const p = document.createElement('p');
+      p.className = 'muted small';
+      p.textContent = 'Loading comments…';
+      el.append(p);
+      return;
+    }
     const withText = all.filter((a) => a.contents?.trim());
     if (!withText.length) {
       const p = document.createElement('p');

@@ -117,8 +117,17 @@ impl AnnotData {
         Some([r[0] - pad, r[1] - pad, r[2] + 2.0 * pad, r[3] + 2.0 * pad])
     }
 
-    /// Maps every coordinate from `from` onto `to` (translate + scale).
+    /// Padding `logical_rect` adds around paths.
+    fn path_pad(&self) -> f32 {
+        if self.rect.is_none() && self.rects.is_empty() { (self.width / 2.0).max(2.0) } else { 0.0 }
+    }
+
+    /// Maps every coordinate so `logical_rect` becomes `to` (translate + scale). For paths the
+    /// unpadded box is mapped, so the result's logical rect is exactly `to` and moves invert.
     fn mapped(&self, from: Rect, to: Rect) -> AnnotData {
+        let pad = self.path_pad();
+        let (from, to) = (expand(from, -pad), expand(to, -pad));
+        let to = [to[0], to[1], to[2].max(0.0), to[3].max(0.0)];
         let sx = if from[2].abs() > 0.01 { to[2] / from[2] } else { 1.0 };
         let sy = if from[3].abs() > 0.01 { to[3] / from[3] } else { 1.0 };
         let mp = |p: Point| [to[0] + (p[0] - from[0]) * sx, to[1] + (p[1] - from[1]) * sy];
@@ -574,6 +583,7 @@ impl Document<'_> {
         let a = anns.get(index as PdfPageAnnotationIndex)?;
         anns.delete_annotation(a)?;
         self.annots.pages.get_mut(&page).unwrap().remove(index);
+        self.garbage = true;
         Ok(())
     }
 
@@ -638,7 +648,17 @@ impl Document<'_> {
         }
         if let Some(d) = self.own_data(id)? {
             let from = d.logical_rect().ok_or_else(|| CoreError::Invalid("no geometry".into()))?;
-            return self.rebuild(id, &d.mapped(from, rect));
+            let moved = d.mapped(from, rect);
+            if d.kind == AnnotKind::Image {
+                // The bounds are the image rect; PDFium refits the appearance, so no rebuild
+                // (and no second copy of the pixels in the file).
+                let (page, index) = self.locate(id)?;
+                let p = load_page(&self.doc, page)?;
+                p.annotations().get(index as PdfPageAnnotationIndex)?.set_bounds(to_page_rect(&p, rect)?)?;
+                self.annots.pages.get_mut(&page).unwrap()[index].data = Some(moved);
+                return Ok(());
+            }
+            return self.rebuild(id, &moved);
         }
         let (page, index) = self.locate(id)?;
         let p = load_page(&self.doc, page)?;

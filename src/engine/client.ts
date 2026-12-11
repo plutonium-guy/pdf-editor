@@ -130,6 +130,11 @@ export class Engine {
     return this.doc<AnnotInfo[]>({ op: 'annotList', page });
   }
 
+  /** Every visible annotation in the document, in page order. */
+  annotListAll(): Promise<AnnotInfo[]> {
+    return this.doc<AnnotInfo[]>({ op: 'annotListAll' });
+  }
+
   /** `id` reuses a previous id (undo of a delete). Resolves with the annotation's id. */
   annotCreate(page: number, data: AnnotData, id?: string): Promise<string> {
     return this.doc<string>({ op: 'annotCreate', page, data, annotId: id });

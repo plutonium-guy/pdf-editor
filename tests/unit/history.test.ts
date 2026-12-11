@@ -125,4 +125,18 @@ describe('History', () => {
     expect(h.canUndo()).toBe(false);
     expect(h.dirty).toBe(false);
   });
+
+  it('run executes after queued commands without recording history', async () => {
+    const log: string[] = [];
+    const h = new History();
+    const p = h.push(cmd(log, 'slow', undefined, 20));
+    const r = h.run(async () => {
+      log.push('save');
+      return 7;
+    });
+    expect(await r).toBe(7);
+    await p;
+    expect(log).toEqual(['do slow', 'save']);
+    expect(h.undoLabel()).toBe('slow');
+  });
 });

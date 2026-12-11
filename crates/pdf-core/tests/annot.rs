@@ -416,3 +416,71 @@ fn move_foreign_image_stamp_after_reload() {
     assert!(lum(px(&img, 380, 340)) < 60, "image drawn at new position");
     assert!(lum(px(&img, 455, 375)) < 60, "and scaled to the new size");
 }
+
+fn noise_image(w: u32, h: u32) -> ImageData {
+    let mut s: u32 = 12345;
+    let rgba = (0..w * h * 4)
+        .map(|i| {
+            s = s.wrapping_mul(1103515245).wrapping_add(12345);
+            if i % 4 == 3 { 255 } else { (s >> 16) as u8 }
+        })
+        .collect();
+    ImageData { width: w, height: h, rgba }
+}
+
+#[test]
+fn save_drops_deleted_and_superseded_annotation_data() {
+    let base = open("three-pages.pdf").save().unwrap().len();
+    let img = |r: Rect| AnnotData { rect: Some(r), image: Some(noise_image(200, 200)), ..AnnotData::new(AnnotKind::Image) };
+
+    // deleted image leaves nothing behind
+    let mut d = open("three-pages.pdf");
+    let id = d.annot_create(0, &img([100.0, 100.0, 100.0, 100.0]), None).unwrap();
+    let one = d.save().unwrap().len() - base;
+    assert!(one > 100_000, "noise image is big: {one}");
+    d.annot_delete(&id).unwrap();
+    let after = d.save().unwrap().len();
+    assert!(after < base + 10_000, "deleted image still in file: {after} vs base {base}");
+
+    // moving / restyling keeps one copy
+    let mut d = open("three-pages.pdf");
+    let id = d.annot_create(0, &img([100.0, 100.0, 100.0, 100.0]), None).unwrap();
+    for i in 0..5 {
+        d.annot_move(&id, [100.0 + i as f32 * 10.0, 100.0, 100.0, 100.0]).unwrap();
+    }
+    let rid = d.annot_create(0, &shape(AnnotKind::Rect, [300.0, 300.0, 50.0, 50.0]), None).unwrap();
+    for c in ["#3d63ff", "#30a46c", "#e5484d"] {
+        d.annot_update(&rid, &AnnotData { color: c.into(), ..shape(AnnotKind::Rect, [300.0, 300.0, 50.0, 50.0]) }).unwrap();
+    }
+    let size = d.save().unwrap().len() - base;
+    assert!(size < one * 3 / 2, "moves duplicated the image: {size} vs one {one}");
+    // saved file still has both annotations
+    let mut d2 = open_bytes(d.save().unwrap());
+    assert_eq!(d2.annot_list(0).unwrap().len(), 2);
+}
+
+#[test]
+fn save_after_delete_keeps_password() {
+    let mut d = open_pw("encrypted.pdf", "secret");
+    let id = d.annot_create(0, &shape(AnnotKind::Rect, [10.0, 10.0, 50.0, 50.0]), None).unwrap();
+    d.annot_delete(&id).unwrap();
+    let bytes = d.save().unwrap();
+    assert_eq!(pdf_core::Document::open(pdfium(), bytes.clone(), None).err().unwrap().code(), "password_required");
+    pdf_core::Document::open(pdfium(), bytes, Some("secret")).unwrap();
+}
+
+#[test]
+fn resize_and_back_restores_path_points() {
+    let mut d = open("three-pages.pdf");
+    let pts = vec![[100.0, 100.0], [200.0, 150.0]];
+    let id = d.annot_create(0, &AnnotData { paths: vec![pts.clone()], color: "#17181c".into(), width: 2.0, ..AnnotData::new(AnnotKind::Ink) }, None).unwrap();
+    let l = d.annot_list(0).unwrap()[0].rect;
+    let half = [l[0], l[1], l[2] / 2.0, l[3] / 2.0];
+    d.annot_move(&id, half).unwrap();
+    assert_close_rect(d.annot_list(0).unwrap()[0].rect, half, 0.01);
+    d.annot_move(&id, l).unwrap();
+    let got = d.annot_list(0).unwrap()[0].data.clone().unwrap().paths[0].clone();
+    for (g, w) in got.iter().zip(pts.iter()) {
+        assert!((g[0] - w[0]).abs() < 0.01 && (g[1] - w[1]).abs() < 0.01, "{got:?}");
+    }
+}

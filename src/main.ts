@@ -67,7 +67,12 @@ app.on('docOpened', async (doc) => {
     void properties.render();
   });
   selection.select(null);
-  void properties.render();
+  // List annotations document-wide only after the first pages had their turn in the engine.
+  properties.allowComments(false);
+  setTimeout(() => {
+    const go = () => store && properties.allowComments(true);
+    'requestIdleCallback' in window ? requestIdleCallback(go, { timeout: 2000 }) : go();
+  }, 400);
   search.reset();
   viewer.load(doc.info.pageSizes);
   thumbs.load(doc.info.pageSizes);
@@ -80,7 +85,12 @@ app.on('docOpened', async (doc) => {
 app.on('docClosed', () => {
   store = null;
   selection.select(null);
-  void properties.render();
+  // List annotations document-wide only after the first pages had their turn in the engine.
+  properties.allowComments(false);
+  setTimeout(() => {
+    const go = () => store && properties.allowComments(true);
+    'requestIdleCallback' in window ? requestIdleCallback(go, { timeout: 2000 }) : go();
+  }, 400);
   search.reset();
   viewer.clear();
   thumbs.clear();

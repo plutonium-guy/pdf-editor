@@ -54,6 +54,7 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
         <canvas class="sign-preview" width="${PAD_W}" height="${PAD_H}" aria-label="Uploaded signature" role="img"></canvas>
         <p class="muted small">White backgrounds become transparent.</p>
       </div>
+      <p class="form-error" role="alert" hidden></p>
       <label class="props-check"><input type="checkbox" checked aria-label="Save signature"> Save signature in this browser</label>
       <div class="dialog-actions">
         <button type="button" class="btn" data-action="cancel">Cancel</button>
@@ -74,7 +75,7 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
   let ink = INKS[0][1];
   let font = FONTS[0];
   let drawn = false;
-  let uploaded: HTMLCanvasElement | null = null;
+  let uploaded: ImageBitmap | null = null;
 
   const canPlace = () => (tab === 'draw' ? drawn : tab === 'type' ? nameInput.value.trim() !== '' : !!uploaded);
   const sync = () => {
@@ -177,11 +178,11 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
     try {
+      // Kept as a bitmap: prepareSignatureImage draws it straight into a ≤ 1200 px canvas,
+      // so a huge photo never gets a full-resolution canvas copy.
+      uploaded?.close();
       const bmp = await createImageBitmap(file);
-      const c = document.createElement('canvas');
-      [c.width, c.height] = [bmp.width, bmp.height];
-      c.getContext('2d')!.drawImage(bmp, 0, 0);
-      uploaded = c;
+      uploaded = bmp;
       const g = preview.getContext('2d')!;
       g.clearRect(0, 0, PAD_W, PAD_H);
       const k = Math.min(PAD_W / bmp.width, PAD_H / bmp.height);
@@ -228,6 +229,7 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
     const done = (v: SignResult | null) => {
       if (settled) return;
       settled = true;
+      uploaded?.close();
       dlg.close();
       dlg.remove();
       resolve(v);
@@ -237,11 +239,16 @@ export function openSignDialog(opts: { title?: string; startTab?: Tab; placehold
       e.preventDefault();
       done(null);
     });
+    const error = $<HTMLElement>('.form-error');
     $('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!canPlace()) return;
       place.disabled = true;
-      done(await result());
+      const r = await result();
+      if (r) return done(r);
+      error.textContent = 'Nothing to place — the signature is empty (white backgrounds are removed).';
+      error.hidden = false;
+      sync();
     });
     dlg.showModal();
     if (tab === 'type') nameInput.focus();

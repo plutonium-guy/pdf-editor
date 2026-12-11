@@ -40,7 +40,12 @@ function fakeEngine() {
       items.get(id)!.rect = rect;
     },
     async annotSetContents(id: string, text: string) {
+      calls.push(`contents ${id} ${text}`);
       items.get(id)!.contents = text;
+    },
+    async annotListAll() {
+      calls.push('listAll');
+      return [...items.values()].filter((a) => !a.hidden).map((a) => ({ ...a }));
     },
     addForeign(id: string, page: number) {
       items.set(id, { id, page, kind: 'rect', rect: [0, 0, 10, 10], own: false, data: null, contents: 'x', author: 'Alice' });
@@ -101,7 +106,8 @@ describe('AnnotStore', () => {
     await store.move(id, [50, 50, 10, 10]);
     await history.undo();
     await history.undo();
-    expect(engine.calls.slice(1)).toEqual([`update ${id} #3d63ff`, `move ${id} 50,50,10,10`, `move ${id} 1,1,10,10`, `update ${id} #e5484d`]);
+    // own annotations: undoing a move restores the exact previous data
+    expect(engine.calls.slice(1)).toEqual([`update ${id} #3d63ff`, `move ${id} 50,50,10,10`, `update ${id} #3d63ff`, `update ${id} #e5484d`]);
     expect(history.undoLabel()).toBe('Add rectangle');
   });
 
@@ -121,5 +127,28 @@ describe('AnnotStore', () => {
     expect(store.find('f1')).toBeUndefined();
     await store.list(2);
     expect(store.pageOf('f1')).toBe(2);
+  });
+
+  it('undo of deleting an own annotation restores its comment', async () => {
+    const { store, history, engine } = setup();
+    const id = await store.create(0, rect([1, 1, 10, 10]));
+    await store.list(0);
+    await store.setContents(id, 'Fix this');
+    await store.remove(id);
+    await history.undo();
+    expect(engine.calls.slice(-2)).toEqual([`create ${id}`, `contents ${id} Fix this`]);
+    expect(store.find(id)?.contents).toBe('Fix this');
+  });
+
+  it('listAll is one batched engine call and fills the cache', async () => {
+    const { store, engine } = setup();
+    engine.addForeign('f1', 0);
+    engine.addForeign('f2', 2);
+    const all = await store.listAll(3);
+    expect(all.map((a) => a.id)).toEqual(['f1', 'f2']);
+    expect(engine.calls).toEqual(['listAll']);
+    expect(store.pageOf('f2')).toBe(2);
+    await store.list(1);
+    expect(engine.calls).toEqual(['listAll']);
   });
 });

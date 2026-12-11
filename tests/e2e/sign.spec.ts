@@ -125,3 +125,44 @@ test('prepareSignatureImage downsizes a huge image quickly', async ({ page }) =>
   expect(r).toMatchObject({ w: 1200, h: 800, len: 1200 * 800 * 4 });
   expect(r.ms).toBeLessThan(2000);
 });
+
+async function pngFile(page: Page, w: number, h: number, drawInk: boolean) {
+  const b64 = await page.evaluate(async ({ w, h, drawInk }) => {
+    const c = new OffscreenCanvas(w, h);
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, w, h);
+    if (drawInk) {
+      g.fillStyle = '#000';
+      g.fillRect(w * 0.1, h * 0.4, w * 0.8, h * 0.2);
+    }
+    const blob = await c.convertToBlob({ type: 'image/png' });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }, { w, h, drawInk });
+  return { name: 'sig.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') };
+}
+
+test('huge uploaded photo is placed downscaled', async ({ page }) => {
+  await signTab(page);
+  await bar(page).getByRole('button', { name: 'Add signature' }).click();
+  await dialog(page).getByRole('tab', { name: 'Upload' }).click();
+  await dialog(page).getByLabel('Signature image').setInputFiles(await pngFile(page, 6000, 4000, true));
+  await expect(dialog(page).getByRole('button', { name: 'Place' })).toBeEnabled();
+  await dialog(page).getByRole('button', { name: 'Place' }).click();
+  await expect(dialog(page)).toBeHidden();
+  await clickAt(page, 0, [300, 400]);
+  await expect.poll(() => countPixels(page, 0, [240, 395, 120, 10], 'dark')).toBeGreaterThan(200);
+});
+
+test('blank upload explains instead of closing silently', async ({ page }) => {
+  await signTab(page);
+  await bar(page).getByRole('button', { name: 'Add signature' }).click();
+  await dialog(page).getByRole('tab', { name: 'Upload' }).click();
+  await dialog(page).getByLabel('Signature image').setInputFiles(await pngFile(page, 400, 200, false));
+  await dialog(page).getByRole('button', { name: 'Place' }).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('Nothing to place');
+  await expect(dialog(page)).toBeVisible();
+});

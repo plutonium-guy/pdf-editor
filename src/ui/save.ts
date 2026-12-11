@@ -7,12 +7,19 @@ export async function saveDocument(app: App): Promise<void> {
   if (!doc) return;
   // Password-protected files are saved with their original password (PDFium keeps the
   // security handler), so no warning is needed.
+  // Commit a comment or text box still being typed; its change is queued before the save.
+  const active = document.activeElement as HTMLElement | null;
+  if (active && app.root.contains(active) && active.matches('textarea, input[type=text]')) active.blur();
   let bytes: Uint8Array;
   try {
-    const saved = await (await app.getEngine()).save();
-    bytes = saved.bytes;
-    // Deleted foreign annotations are gone from the file now; their undo entries can't apply.
-    app.history.dropIds(saved.purged);
+    const engine = await app.getEngine();
+    bytes = await app.history.run(async () => {
+      const saved = await engine.save();
+      // Deleted foreign annotations are gone from the file now; their undo entries can't apply.
+      app.history.dropIds(saved.purged);
+      app.markSaved();
+      return saved.bytes;
+    });
   } catch (e) {
     showToast(`Couldn't save: ${(e as { message?: string }).message ?? e}`, 'error');
     return;
@@ -26,7 +33,6 @@ export async function saveDocument(app: App): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  app.markSaved();
 }
 
 export function setupSave(app: App): void {

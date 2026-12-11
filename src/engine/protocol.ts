@@ -103,6 +103,7 @@ export type Request =
   | { id: number; op: 'outline'; docId: number }
   | { id: number; op: 'save'; docId: number }
   | { id: number; op: 'annotList'; docId: number; page: number }
+  | { id: number; op: 'annotListAll'; docId: number }
   | { id: number; op: 'annotCreate'; docId: number; page: number; data: AnnotData; annotId?: string }
   | { id: number; op: 'annotUpdate'; docId: number; annotId: string; data: AnnotData }
   | { id: number; op: 'annotDelete'; docId: number; annotId: string }

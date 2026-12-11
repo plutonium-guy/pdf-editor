@@ -116,7 +116,8 @@ export class App {
     });
     mount.append(this.root);
     window.addEventListener('beforeunload', (e) => {
-      if (this.doc && this.history.dirty) {
+      const typing = this.root.querySelector('[data-pending=true], .text-editor');
+      if (this.doc && (this.history.dirty || typing)) {
         e.preventDefault();
         e.returnValue = ''; // older browsers need a value to show the prompt
       }

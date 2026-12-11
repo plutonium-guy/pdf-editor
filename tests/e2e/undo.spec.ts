@@ -35,6 +35,7 @@ test('undo and redo a rectangle', async ({ page }) => {
 test('undo delete of foreign annotation restores it', async ({ page }) => {
   await start(page, 'annotated.pdf');
   await clickAt(page, 0, [200, 240]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await page.keyboard.press('Delete');
   await expect.poll(() => countPixels(page, 0, [97, 235, 6, 20], 'red')).toBe(0);
   await page.keyboard.press('ControlOrMeta+z');
@@ -46,6 +47,7 @@ test('undo move', async ({ page }) => {
   await rect(page);
   await page.keyboard.press('v');
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await drag(page, 0, [[200, 250], [250, 330]]);
   await expect.poll(() => leftEdge(page)).toBe(0);
   await page.keyboard.press('ControlOrMeta+z');
@@ -57,6 +59,7 @@ test('undo restyle', async ({ page }) => {
   await rect(page);
   await page.keyboard.press('v');
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await props(page).getByRole('button', { name: 'Blue' }).click();
   await expect.poll(() => countPixels(page, 0, [97, 240, 6, 20], 'blue')).toBeGreaterThan(10);
   await page.keyboard.press('Escape');
@@ -79,6 +82,7 @@ test('undo after save keeps working', async ({ page }) => {
 test('deleted foreign annotation purged by save drops its undo entry', async ({ page }) => {
   await start(page, 'annotated.pdf');
   await clickAt(page, 0, [200, 240]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await page.keyboard.press('Delete');
   await expect(undoButton(page)).toBeEnabled();
   await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save' }).click()]);

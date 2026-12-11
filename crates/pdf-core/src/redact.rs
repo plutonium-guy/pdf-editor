@@ -13,6 +13,7 @@ impl Document<'_> {
             return Err(CoreError::Invalid("no redaction areas".into()));
         }
         self.page(index)?; // range check
+        self.garbage = true;
 
         // 1. Flatten annotations and form widgets into page content (PDFium built-in), then
         //    reload the page so the flattened content is visible to later steps.

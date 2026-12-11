@@ -104,6 +104,15 @@ impl PdfDoc {
         to_js(&self.doc.annot_list(page).map_err(js)?)
     }
 
+    /// `AnnotInfo[]` for every page, in page order.
+    pub fn annot_list_all(&mut self) -> Result<JsValue, JsError> {
+        let mut all = Vec::new();
+        for p in 0..self.doc.page_count() {
+            all.extend(self.doc.annot_list(p).map_err(js)?);
+        }
+        to_js(&all)
+    }
+
     pub fn annot_create(
         &mut self,
         page: u32,

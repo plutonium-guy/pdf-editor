@@ -21,6 +21,7 @@ interface PdfDoc {
   search(query: string, caseSensitive: boolean, limit: number): unknown;
   outline(): unknown;
   annot_list(page: number): unknown;
+  annot_list_all(): unknown;
   annot_create(page: number, data: unknown, id: string | undefined, image: Uint8Array | undefined, w: number, h: number): string;
   annot_update(id: string, data: unknown, image: Uint8Array | undefined, w: number, h: number): void;
   annot_delete(id: string): void;
@@ -126,6 +127,8 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     }
     case 'annotList':
       return [requireDoc(req.docId).annot_list(req.page), []];
+    case 'annotListAll':
+      return [requireDoc(req.docId).annot_list_all(), []];
     case 'annotCreate': {
       const [data, img, w, h] = splitImage(req.data);
       return [requireDoc(req.docId).annot_create(req.page, data, req.annotId, img, w, h), []];

@@ -25,6 +25,7 @@ test('click selects annotation and shows properties', async ({ page }) => {
 test('click on empty space clears selection', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await clickAt(page, 0, [450, 500]);
   await expect(page.locator('.annot-selection')).toHaveCount(0);
 });
@@ -32,6 +33,7 @@ test('click on empty space clears selection', async ({ page }) => {
 test('drag moves annotation', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await drag(page, 0, [[200, 250], [250, 300]]);
   await expect.poll(() => countPixels(page, 0, [147, 320, 6, 20], 'red')).toBeGreaterThan(10);
   expect(await countPixels(page, 0, [97, 240, 6, 20], 'red')).toBe(0);
@@ -41,6 +43,7 @@ test('drag moves annotation', async ({ page }) => {
 test('resize with corner handle', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   const h = page.locator('.annot-selection .handle[data-handle=se]');
   const box = (await h.boundingBox())!;
   const target = await toClient(page, 0, [400, 350]);
@@ -54,6 +57,7 @@ test('resize with corner handle', async ({ page }) => {
 test('delete key removes', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await page.keyboard.press('Delete');
   await expect(page.locator('.annot-selection')).toHaveCount(0);
   await expect.poll(() => countPixels(page, 0, [97, 240, 6, 20], 'red')).toBe(0);
@@ -63,6 +67,7 @@ test('delete key removes', async ({ page }) => {
 test('arrow keys nudge', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('Shift+ArrowRight');
   await expect.poll(() => countPixels(page, 0, [117, 240, 6, 20], 'red')).toBeGreaterThan(10);
@@ -71,6 +76,7 @@ test('arrow keys nudge', async ({ page }) => {
 test('change color updates rendering', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await props(page).getByRole('button', { name: 'Blue' }).click();
   await expect.poll(() => countPixels(page, 0, [97, 240, 6, 20], 'blue')).toBeGreaterThan(10);
   await expect(page.locator('.annot-selection')).toHaveCount(1);
@@ -82,6 +88,7 @@ test('foreign annotation can move and delete but not restyle', async ({ page }) 
   await openFixture(page, 'annotated.pdf');
   await page.getByRole('tab', { name: 'Annotate' }).click();
   await clickAt(page, 0, [200, 240]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await expect(props(page).getByRole('heading', { name: 'Rectangle' })).toBeVisible();
   await expect(props(page).getByRole('button', { name: 'Blue' })).toHaveCount(0);
   await expect(props(page).getByLabel('Comment')).toHaveValue('Check this');
@@ -96,6 +103,7 @@ test('editing a comment is undoable', async ({ page }) => {
   await openFixture(page, 'annotated.pdf');
   await page.getByRole('tab', { name: 'Annotate' }).click();
   await clickAt(page, 0, [200, 240]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await props(page).getByLabel('Comment').fill('Done');
   await props(page).getByLabel('Comment').blur();
   await expect(undoButton(page)).toHaveAttribute('title', /Undo edit comment/);
@@ -117,6 +125,7 @@ test('comments list navigates', async ({ page }) => {
 test('escape clears selection', async ({ page }) => {
   await withRect(page);
   await clickAt(page, 0, [200, 250]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(page.locator('.annot-selection')).toHaveCount(0);
 });
@@ -144,4 +153,32 @@ test('markup is selectable but has no handles', async ({ page }) => {
   await clickAt(page, 0, [120, 86]);
   await expect(page.locator('.annot-selection')).toHaveCount(1);
   await expect(page.locator('.annot-selection .handle')).toHaveCount(0);
+});
+
+test('save includes a comment still being typed', async ({ page }) => {
+  await openFixture(page, 'annotated.pdf');
+  await page.getByRole('tab', { name: 'Annotate' }).click();
+  await clickAt(page, 0, [200, 240]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
+  await props(page).getByLabel('Comment').fill('Typed not blurred');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
+  const bytes = (await import('node:fs')).readFileSync(await download.path());
+  await page.goto('/');
+  await page.setInputFiles('input[type=file]', { name: 'c.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  await expect(props(page).getByRole('button', { name: /Typed not blurred/ })).toBeVisible();
+});
+
+test('closing the tab while a comment is being typed asks first', async ({ page }) => {
+  await openFixture(page, 'annotated.pdf');
+  await page.getByRole('tab', { name: 'Annotate' }).click();
+  await clickAt(page, 0, [200, 240]);
+  await expect(page.locator('.annot-selection')).toHaveCount(1);
+  await props(page).getByLabel('Comment').fill('Unsaved words');
+  const armed = await page.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(armed).toBe(true);
 });

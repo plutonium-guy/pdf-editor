@@ -54,8 +54,14 @@ export class AnnotStore {
 
   /** Lists every page (cached after the first call), in page order. */
   async listAll(pageCount: number): Promise<AnnotInfo[]> {
-    const pages = await Promise.all(Array.from({ length: pageCount }, (_, i) => this.list(i)));
-    return pages.flat();
+    if (Array.from({ length: pageCount }, (_, i) => i).some((i) => !this.pages.has(i))) {
+      // One engine call for the whole document instead of one per page.
+      const all = await this.engine.annotListAll();
+      for (let i = 0; i < pageCount; i++) {
+        if (!this.pages.has(i)) this.pages.set(i, all.filter((a) => a.page === i));
+      }
+    }
+    return Array.from({ length: pageCount }, (_, i) => this.pages.get(i) ?? []).flat();
   }
 
   /** Every cached annotation (pages listed so far). */
@@ -129,7 +135,10 @@ export class AnnotStore {
         await this.changed(a.page);
       },
       undo: async () => {
-        await this.engine.annotMove(id, old);
+        // Own annotations are restored from their exact previous data (moves of paths and
+        // scaled shapes don't round-trip exactly through a rect).
+        if (a.own && a.data) await this.engine.annotUpdate(id, a.data);
+        else await this.engine.annotMove(id, old);
         await this.changed(a.page);
       },
     });
@@ -149,6 +158,7 @@ export class AnnotStore {
         if (a.own && a.data) {
           const image = this.images.get(id);
           await this.engine.annotCreate(a.page, image ? { ...a.data, image } : a.data, id);
+          if (a.contents) await this.engine.annotSetContents(id, a.contents);
         } else {
           await this.engine.annotRestore(id);
         }
