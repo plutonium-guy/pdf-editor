@@ -4,8 +4,8 @@ import { clickAt, countPixels, openFixture } from './helpers';
 const tool = (page: Page, name: string) => page.getByRole('toolbar').getByRole('button', { name, exact: true });
 
 async function selectionAspect(page: Page) {
-  const b = (await page.locator('.annot-selection').boundingBox())!;
-  return b.width > b.height ? 'wide' : 'tall';
+  const b = await page.locator('.annot-selection').boundingBox();
+  return !b ? 'none' : b.width > b.height ? 'wide' : 'tall';
 }
 
 test('insert image, rotate and undo', async ({ page }) => {
@@ -14,7 +14,7 @@ test('insert image, rotate and undo', async ({ page }) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tool(page, 'Insert image').click()]);
   await chooser.setFiles('tests/fixtures/photo.png');
   await expect(page.locator('.annot-selection')).toBeVisible();
-  expect(await selectionAspect(page)).toBe('wide');
+  await expect.poll(() => selectionAspect(page)).toBe('wide');
   await expect.poll(() => countPixels(page, 0, [0, 300, 612, 200], 'red')).toBeGreaterThan(200);
   await page.getByRole('button', { name: 'Rotate 90°' }).click();
   await expect.poll(() => selectionAspect(page)).toBe('tall');

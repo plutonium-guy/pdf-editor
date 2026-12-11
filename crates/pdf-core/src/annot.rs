@@ -266,6 +266,40 @@ impl AnnotMap {
         }
     }
 
+    /// After the document was replaced by an edited copy: each page's slots follow their
+    /// annotations by signature (type + position), so ids, own data and pending deletes survive
+    /// annotations being added, removed or reordered. `sigs(page)` gives the old and new
+    /// signature lists (None when the page no longer exists).
+    pub(crate) fn realign(&mut self, sigs: impl Fn(u32) -> Option<(Vec<String>, Vec<String>)>) {
+        let pages: Vec<u32> = self.pages.keys().copied().collect();
+        for p in pages {
+            let Some((old, new)) = sigs(p) else {
+                self.pages.remove(&p);
+                continue;
+            };
+            let mut prev: Vec<Option<Slot>> = self.pages.remove(&p).unwrap().into_iter().map(Some).collect();
+            if prev.len() != old.len() {
+                continue; // map out of step with the page: forget it (rebuilt on next use)
+            }
+            let mut slots = Vec::with_capacity(new.len());
+            for sig in &new {
+                let found = (0..old.len()).find(|&j| prev[j].is_some() && &old[j] == sig);
+                match found {
+                    Some(j) => slots.push(prev[j].take().unwrap()),
+                    None => {
+                        let id = self.fresh_id();
+                        slots.push(Slot { id, data: None, deleted: false });
+                    }
+                }
+            }
+            self.pages.insert(p, slots);
+        }
+    }
+
+    pub(crate) fn cached_pages(&self) -> Vec<u32> {
+        self.pages.keys().copied().collect()
+    }
+
     /// Records an annotation appended by another module (e.g. a link); returns its new id.
     pub(crate) fn push_slot(&mut self, page: u32) -> String {
         let id = self.fresh_id();
@@ -313,6 +347,21 @@ fn kind_of(t: PdfPageAnnotationType) -> Option<AnnotKind> {
         T::Stamp => Some(AnnotKind::Stamp),
         _ => Some(AnnotKind::Other),
     }
+}
+
+/// Type + position of every annotation on a page, in order (see `AnnotMap::realign`).
+pub(crate) fn annot_sigs(doc: &PdfDocument, page: u32) -> Option<Vec<String>> {
+    let p = load_page(doc, page).ok()?;
+    Some(
+        p.annotations()
+            .iter()
+            .map(|a| {
+                let r = a.bounds().ok();
+                let q = |v: Option<f32>| v.map(|x| (x * 2.0).round() as i64).unwrap_or(i64::MIN);
+                format!("{:?}|{}|{}|{}|{}", a.annotation_type(), q(r.map(|r| r.left().value)), q(r.map(|r| r.bottom().value)), q(r.map(|r| r.right().value)), q(r.map(|r| r.top().value)))
+            })
+            .collect(),
+    )
 }
 
 pub(crate) fn load_page<'d>(doc: &'d PdfDocument<'_>, page: u32) -> Result<PdfPage<'d>, CoreError> {

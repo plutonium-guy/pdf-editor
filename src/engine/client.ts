@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -243,6 +243,27 @@ export class Engine {
 
   linkRestore(id: string): Promise<void> {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
+  }
+
+  /** Proposed form fields on a print-and-fill page (underscores, empty boxes, squares). */
+  detectFields(page: number): Promise<FieldCandidate[]> {
+    return this.doc<FieldCandidate[]>({ op: 'detectFields', page });
+  }
+
+  /** The document's current bytes, unpurged (for an external object editor). */
+  exportBytes(): Promise<Uint8Array> {
+    return this.doc<Uint8Array>({ op: 'exportBytes' });
+  }
+
+  /** Replaces the document with an edited copy (annotation ids kept when each page's
+   * annotation order is). */
+  replaceBytes(bytes: ArrayBuffer, reset: number[] = []): Promise<{ hasForm: boolean; pageSizes: PageSizes }> {
+    return this.doc({ op: 'replaceBytes', bytes, reset }, [bytes]);
+  }
+
+  /** Display rect → PDF user space [x, y, w, h] (bottom-left origin). */
+  displayToPdf(page: number, rect: Rect): Promise<Rect> {
+    return this.doc<Rect>({ op: 'displayToPdf', page, rect });
   }
 
   /** Registers a bundled TrueType font (`"Family|style"`) with the active document. */

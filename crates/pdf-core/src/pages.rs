@@ -59,6 +59,50 @@ impl Document<'_> {
     }
 
     /// Displayed sizes without loading each page (PDFium reads them from the page tree).
+    /// The document's current bytes, as is (deleted annotations still hidden, not purged):
+    /// input for an external object editor (`replace_bytes`).
+    pub fn export_bytes(&self) -> Result<Vec<u8>, CoreError> {
+        Ok(self.doc.save_to_bytes()?)
+    }
+
+    /// Replaces the document with an edited copy of itself (same password). Annotation ids stay
+    /// valid as long as the editor kept each page's annotation order (appending is fine).
+    pub fn replace_bytes(&mut self, bytes: Vec<u8>) -> Result<(), CoreError> {
+        self.replace_bytes_reset(bytes, &[])
+    }
+
+    /// `replace_bytes`, also forgetting the ids on `reset` pages (their annotations were
+    /// reordered, so index-based ids would point at the wrong ones).
+    pub fn replace_bytes_reset(&mut self, bytes: Vec<u8>, reset: &[u32]) -> Result<(), CoreError> {
+        if bytes.len() > MAX_BYTES {
+            return Err(CoreError::TooLarge);
+        }
+        let doc = load(self.pdfium, bytes, self.password())?;
+        let cached: Vec<u32> = self.annots.cached_pages();
+        let old: std::collections::HashMap<u32, Vec<String>> =
+            cached.iter().filter_map(|&p| crate::annot::annot_sigs(&self.doc, p).map(|s| (p, s))).collect();
+        self.doc = doc;
+        self.fonts.reset_tokens();
+        let _ = reset; // reorders are followed by signature, so nothing needs forgetting
+        let n = self.doc.pages().len() as u32;
+        let doc = &self.doc;
+        self.annots.realign(|p| {
+            if p >= n {
+                return None;
+            }
+            Some((old.get(&p)?.clone(), crate::annot::annot_sigs(doc, p)?))
+        });
+        self.garbage = true;
+        Ok(())
+    }
+
+    /// A display-space rect as PDF user space `[x, y, w, h]` (origin bottom-left).
+    pub fn display_to_pdf(&self, page: u32, rect: crate::Rect) -> Result<crate::Rect, CoreError> {
+        let p = self.page(page)?;
+        let r = crate::geom::to_page_rect(&p, rect)?;
+        Ok([r.left().value, r.bottom().value, r.width().value, r.height().value])
+    }
+
     pub fn page_sizes(&self) -> Result<Vec<(f32, f32)>, CoreError> {
         let pages = self.doc.pages();
         (0..pages.len())

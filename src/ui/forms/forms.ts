@@ -9,6 +9,8 @@ import { EDITABLE, type FormStore } from '../../edit/forms';
 import type { FieldInfo } from '../../engine/protocol';
 import { icon } from '../icons';
 import { saveSettings } from '../save';
+import { FIELD_LABEL, type FieldType } from './field-dialog';
+import type { FieldEditor } from './edit';
 import { showToast } from '../toast';
 
 /** Pages either side of the current one that get controls. */
@@ -18,6 +20,21 @@ export class FormsTab {
   private highlight = true;
   private built = new Map<number, HTMLElement>();
   private gen = 0;
+
+  /** Set by main.ts: starts creating a field of a type. */
+  onAddField: (type: FieldType) => void = () => {};
+  onDetect: () => void = () => {};
+  private menu: HTMLElement | null = null;
+  private editor: FieldEditor | null = null;
+
+  /** Edit mode replaces the fill-in controls with movable boxes. */
+  attachEditor(editor: FieldEditor): void {
+    this.editor = editor;
+    editor.onChange(() => {
+      this.setTools();
+      this.reset();
+    });
+  }
 
   constructor(
     private app: App,
@@ -36,6 +53,7 @@ export class FormsTab {
 
   /** Store changes: refresh the values of built controls (or rebuild after invalidateAll). */
   storeChanged(pages: number[]): void {
+    void this.editor?.draw();
     if (!pages.length) return this.reset();
     for (const p of pages) void this.updateValues(p);
   }
@@ -49,13 +67,77 @@ export class FormsTab {
     this.sync();
   }
 
+  private addFieldButton(): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool with-label';
+    b.innerHTML = `${icon('plus')}<span>Add field</span>`;
+    b.setAttribute('aria-label', 'Add field');
+    b.setAttribute('aria-haspopup', 'menu');
+    b.addEventListener('click', () => this.toggleMenu(b));
+    return b;
+  }
+
+  private toggleMenu(anchor: HTMLElement, items?: [string, () => void][]): void {
+    if (this.menu) return this.closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Field types');
+    const entries: [string, () => void][] =
+      items ?? (Object.entries(FIELD_LABEL) as [FieldType, string][]).map(([type, label]) => [label, () => this.onAddField(type)]);
+    menu.setAttribute('aria-label', items ? 'Tab order' : 'Field types');
+    for (const [label, act] of entries) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'menu-item';
+      item.setAttribute('role', 'menuitem');
+      item.textContent = label;
+      item.addEventListener('click', () => {
+        this.closeMenu();
+        act();
+      });
+      menu.append(item);
+    }
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeMenu();
+    });
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = `${r.left}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    document.body.append(menu);
+    this.menu = menu;
+    (menu.firstElementChild as HTMLElement).focus();
+    const outside = (e: PointerEvent) => {
+      if (this.menu && !this.menu.contains(e.target as Node) && e.target !== anchor) this.closeMenu();
+      else if (this.menu) window.addEventListener('pointerdown', outside, { once: true });
+    };
+    setTimeout(() => window.addEventListener('pointerdown', outside, { once: true }));
+  }
+
+  private closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+
+  private detectButton(): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool with-label';
+    b.innerHTML = `${icon('search')}<span>Detect fields</span>`;
+    b.setAttribute('aria-label', 'Detect fields');
+    b.title = 'Find blanks, boxes and checkboxes and turn them into fields';
+    b.addEventListener('click', () => this.onDetect());
+    return b;
+  }
+
   private setTools(): void {
     const hasForm = !!this.app.doc?.info.hasForm;
     if (!hasForm) {
       const msg = document.createElement('span');
       msg.className = 'muted small toolbar-note';
       msg.textContent = this.app.doc ? 'This PDF has no form fields' : '';
-      this.app.ribbon.setTools('forms', [{ id: 'no-fields', el: msg }]);
+      this.app.ribbon.setTools('forms', this.app.doc ? [{ id: 'add-field', el: this.addFieldButton() }, { id: 'detect', el: this.detectButton() }, 'separator', { id: 'no-fields', el: msg }] : [{ id: 'no-fields', el: msg }]);
       return;
     }
     const hl = document.createElement('button');
@@ -83,7 +165,28 @@ export class FormsTab {
     box.setAttribute('aria-label', 'Flatten when saving');
     flat.title = 'Saved file gets fields and annotations as plain page content';
     box.addEventListener('change', () => (saveSettings.flatten = box.checked));
-    this.app.ribbon.setTools('forms', [{ id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
+    const ed = this.editor;
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'tool with-label';
+    editBtn.innerHTML = `${icon('cursor')}<span>Edit fields</span>`;
+    editBtn.setAttribute('aria-label', 'Edit fields');
+    editBtn.setAttribute('aria-pressed', String(!!ed?.on));
+    editBtn.addEventListener('click', () => ed?.toggle());
+    const tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.className = 'tool with-label';
+    tabBtn.innerHTML = `<span>Tab order</span>`;
+    tabBtn.setAttribute('aria-label', 'Tab order');
+    tabBtn.setAttribute('aria-haspopup', 'menu');
+    tabBtn.addEventListener('click', () =>
+      this.toggleMenu(tabBtn, [
+        ['By rows', () => void ed?.tabOrder('rows')],
+        ['By columns', () => void ed?.tabOrder('columns')],
+        ['Custom…', () => void ed?.tabOrder('custom')],
+      ]),
+    );
+    this.app.ribbon.setTools('forms', [{ id: 'add-field', el: this.addFieldButton() }, { id: 'detect', el: this.detectButton() }, { id: 'edit-fields', el: editBtn }, { id: 'tab-order', el: tabBtn }, 'separator', { id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
   }
 
   private async clearForm(): Promise<void> {
@@ -98,7 +201,7 @@ export class FormsTab {
 
   /** Builds controls for pages near the current one while active; removes them otherwise. */
   private sync(): void {
-    if (!this.active || !this.app.doc?.info.hasForm) {
+    if (!this.active || !this.app.doc?.info.hasForm || this.editor?.on) {
       for (const el of this.built.values()) el.remove();
       this.built.clear();
       return;

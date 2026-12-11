@@ -1,6 +1,6 @@
 // Generates deterministic test PDFs into tests/fixtures/.
 // encrypted.pdf needs `uv` (runs pypdf in a throwaway env); big.pdf is gitignored.
-import { PDFDocument, StandardFonts, PDFName, PDFNumber, PDFString, degrees } from 'pdf-lib';
+import { PDFDocument, StandardFonts, PDFName, PDFNumber, PDFString, degrees, rgb } from 'pdf-lib';
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
@@ -216,6 +216,32 @@ console.log('wrote photo.png');
   const stream = d.context.flateStream(ops);
   p.node.set(PDFName.of('Contents'), d.context.register(stream));
   await save(d, 'real-text.pdf');
+}
+
+// blank-form.pdf: a "print and fill" form — underscore lines, an empty box and a checkbox square
+{
+  const [d, font] = await doc();
+  const p = d.addPage(LETTER);
+  p.drawText('Name: ____________________', { x: 72, y: 700, size: 12, font });
+  p.drawText('Date: ____________', { x: 72, y: 660, size: 12, font });
+  p.drawText('Comments', { x: 72, y: 620, size: 12, font });
+  p.drawRectangle({ x: 72, y: 560, width: 300, height: 50, borderWidth: 1, borderColor: rgb(0, 0, 0) });
+  p.drawRectangle({ x: 72, y: 520, width: 12, height: 12, borderWidth: 1, borderColor: rgb(0, 0, 0) });
+  p.drawText('I agree to the terms', { x: 90, y: 522, size: 12, font });
+  await save(d, 'blank-form.pdf');
+}
+
+// multi-widget.pdf: one field ("Date") with a widget at the same spot on both pages
+{
+  const [d, font] = await doc();
+  const p1 = d.addPage(LETTER);
+  const p2 = d.addPage(LETTER);
+  p1.drawText('Page one', { x: 72, y: 740, size: 14, font });
+  p2.drawText('Page two', { x: 72, y: 740, size: 14, font });
+  const f = d.getForm().createTextField('Date');
+  f.addToPage(p1, { x: 72, y: 680, width: 150, height: 22, font });
+  f.addToPage(p2, { x: 72, y: 680, width: 150, height: 22, font });
+  await save(d, 'multi-widget.pdf');
 }
 
 // corrupt.pdf: truncated three-pages.pdf
