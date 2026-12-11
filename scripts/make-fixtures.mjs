@@ -169,6 +169,10 @@ async function save(d, name) {
   await save(d, 'rotated-lines.pdf');
 }
 
+// photo.png: an image to insert (wider than tall, two colours)
+writeFileSync(join(out, 'photo.png'), png(160, 100, (x) => (x < 80 ? [229, 72, 77] : [61, 99, 255])));
+console.log('wrote photo.png');
+
 // scan.pdf: one page that is only an image (no text objects), like a scan
 {
   const [d] = await doc();

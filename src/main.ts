@@ -7,6 +7,7 @@ import { ContentStore } from './edit/content';
 import { EditTextLayer } from './ui/annotate/edit-text';
 import { LinkStore } from './edit/links';
 import { LinkLayer } from './ui/annotate/links';
+import { ImageTools } from './ui/annotate/images';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -80,6 +81,7 @@ let forms: FormStore | null = null;
 const formsTab = new FormsTab(app, viewer, () => forms);
 
 const pagesTab = new PagesTab(app, viewer, render);
+new ImageTools(app, viewer, () => store, annotTools, selection);
 
 // Existing content (text objects): edited in place from the Annotate tab's "Edit text" tool.
 let content: ContentStore | null = null;

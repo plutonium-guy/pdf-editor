@@ -39,6 +39,8 @@ interface PdfDoc {
   text_edit(page: number, index: number, edit: unknown): unknown;
   text_restore(undo: unknown): void;
   links(page: number): unknown;
+  image_object_at(page: number, x: number, y: number): unknown;
+  image_delete(page: number, index: number): void;
   link_create(page: number, rect: Float32Array, target: unknown): string;
   link_update(id: string, target: unknown): void;
   link_delete(id: string): void;
@@ -215,6 +217,11 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [requireDoc(req.docId).text_edit(req.page, req.index, req.edit), []];
     case 'replaceText':
       return [requireDoc(req.docId).replace_text(req.query, req.replacement, req.caseSensitive, req.page, req.at ? new Float32Array(req.at) : undefined), []];
+    case 'imageObjectAt':
+      return [requireDoc(req.docId).image_object_at(req.page, req.at[0], req.at[1]) ?? null, []];
+    case 'imageDelete':
+      requireDoc(req.docId).image_delete(req.page, req.index);
+      return [null, []];
     case 'links':
       return [requireDoc(req.docId).links(req.page), []];
     case 'linkCreate':

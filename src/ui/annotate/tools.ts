@@ -69,6 +69,8 @@ export class AnnotateTools {
   private swatchesEl: HTMLElement;
   private widthEl: HTMLSelectElement;
   private menu: HTMLElement | null = null;
+  /** Set by the image tools: opens the file picker. */
+  onInsertImage: () => void = () => {};
 
   constructor(private ribbon: Ribbon) {
     this.swatchesEl = document.createElement('div');
@@ -103,6 +105,7 @@ export class AnnotateTools {
       shortcut: t.key,
       onSelect: () => (t.id === 'stamp' ? this.openStampMenu() : this.setTool(t.id)),
     }));
+    items.push({ id: 'annot-insert-image', label: 'Insert image', icon: 'image', onSelect: () => this.onInsertImage() });
     items.push('separator', { id: 'swatches', el: this.swatchesEl }, { id: 'width', el: this.widthEl });
     ribbon.setTools('annotate', items);
     ribbon.enableTab('annotate');

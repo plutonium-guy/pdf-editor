@@ -167,3 +167,21 @@ fn replace_at_point_only_touches_that_line() {
     let t = d.page_text(1).unwrap();
     assert!(t.contains("S3CR3T") && t.contains("Page 2 alpha"), "{t:?}");
 }
+
+#[test]
+fn image_objects_and_delete() {
+    let mut d = open("scan.pdf");
+    let imgs = d.image_objects(0).unwrap();
+    assert_eq!(imgs.len(), 1);
+    let [x, y, w, h] = imgs[0].rect;
+    assert!((x - 100.0).abs() < 1.0 && (y - 92.0).abs() < 1.0 && (w - 300.0).abs() < 1.0 && (h - 200.0).abs() < 1.0, "{:?}", imgs[0]);
+    assert_eq!(d.image_object_at(0, [250.0, 190.0]).unwrap().map(|i| i.index), Some(imgs[0].index));
+    let before = d.save().unwrap().len();
+    d.image_delete(0, imgs[0].index).unwrap();
+    assert!(d.image_objects(0).unwrap().is_empty());
+    let img = d.render(0, 1.0).unwrap();
+    let i = ((190 * img.width + 250) * 4) as usize;
+    assert!(img.rgba[i] > 250 && img.rgba[i + 1] > 250 && img.rgba[i + 2] > 250, "image gone");
+    let after = d.save().unwrap();
+    assert!(after.len() < before, "image data dropped from the file");
+}

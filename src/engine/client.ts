@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -210,6 +210,16 @@ export class Engine {
   /** Replaces inside text objects: everywhere, on `page`, or in the object under `at`. */
   replaceText(query: string, replacement: string, caseSensitive: boolean, page?: number, at?: Point): Promise<ReplaceResult> {
     return this.doc<ReplaceResult>({ op: 'replaceText', query, replacement, caseSensitive, page, at });
+  }
+
+  /** The topmost image in the page content under a display point, or null. */
+  imageObjectAt(page: number, at: Point): Promise<ImageObjInfo | null> {
+    return this.doc<ImageObjInfo | null>({ op: 'imageObjectAt', page, at });
+  }
+
+  /** Removes an image from the page content (undo: snapshot restore). */
+  imageDelete(page: number, index: number): Promise<void> {
+    return this.doc<void>({ op: 'imageDelete', page, index });
   }
 
   links(page: number): Promise<LinkInfo[]> {

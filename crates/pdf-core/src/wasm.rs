@@ -197,6 +197,18 @@ impl PdfDoc {
         self.doc.text_restore(&u).map_err(js)
     }
 
+    pub fn image_objects(&self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.image_objects(page).map_err(js)?)
+    }
+
+    pub fn image_object_at(&self, page: u32, x: f32, y: f32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.image_object_at(page, [x, y]).map_err(js)?)
+    }
+
+    pub fn image_delete(&mut self, page: u32, index: u32) -> Result<(), JsError> {
+        self.doc.image_delete(page, index).map_err(js)
+    }
+
     // --- links ---
 
     pub fn links(&mut self, page: u32) -> Result<JsValue, JsError> {

@@ -154,6 +154,11 @@ export interface ReplaceResult {
   undos: TextEditUndo[];
 }
 
+export interface ImageObjInfo {
+  index: number;
+  rect: Rect;
+}
+
 export type LinkTarget = { kind: 'uri'; value: string } | { kind: 'page'; value: number } | { kind: 'other'; value: string };
 
 export interface LinkInfo {
@@ -192,6 +197,8 @@ export type Request =
   | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }
   | { id: number; op: 'textRestore'; docId: number; undo: TextEditUndo }
   | { id: number; op: 'links'; docId: number; page: number }
+  | { id: number; op: 'imageObjectAt'; docId: number; page: number; at: Point }
+  | { id: number; op: 'imageDelete'; docId: number; page: number; index: number }
   | { id: number; op: 'linkCreate'; docId: number; page: number; rect: Rect; target: LinkTarget }
   | { id: number; op: 'linkUpdate'; docId: number; linkId: string; target: LinkTarget }
   | { id: number; op: 'linkDelete'; docId: number; linkId: string }

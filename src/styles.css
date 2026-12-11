@@ -464,3 +464,5 @@ select.form-list { padding: 0; }
 .link-kinds label { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
 .dialog-actions .spacer { flex: 1; }
 .btn.danger-text { color: var(--danger); }
+.pageimage-selection { position: absolute; z-index: 3; border: 1.5px dashed var(--accent); pointer-events: none; box-sizing: border-box; }
+.pageimage-delete { position: absolute; top: 6px; right: 6px; pointer-events: auto; background: var(--bg); color: var(--danger); box-shadow: var(--shadow); }

@@ -1,4 +1,5 @@
 /** Right panel: properties of the selected annotation, or the document's comments. */
+import { turnRect } from './images';
 import { DEFAULT_FAMILY, type FontLibrary } from '../../edit/fonts';
 import { KIND_LABEL, type AnnotStore } from '../../edit/annotations';
 import type { AnnotData, AnnotInfo } from '../../engine/protocol';
@@ -157,6 +158,17 @@ export class PropertiesPanel {
         label.append(cb, document.createTextNode('Fill'));
         el.append(label);
       }
+    } else if (a.own && d && d.kind === 'image') {
+      const rot = document.createElement('button');
+      rot.type = 'button';
+      rot.className = 'btn';
+      rot.innerHTML = `${icon('rotateCw', 16)}<span>Rotate 90°</span>`;
+      rot.setAttribute('aria-label', 'Rotate 90°');
+      rot.addEventListener('click', () => {
+        const cur = store.find(a.id)?.data ?? d;
+        void store.patch(a.id, { rotation: ((cur.rotation ?? 0) + 1) % 4, rect: turnRect(cur.rect!) });
+      });
+      el.append(rot);
     } else if (!a.own) {
       const p = document.createElement('p');
       p.className = 'muted small';

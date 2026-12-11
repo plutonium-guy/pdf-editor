@@ -356,3 +356,46 @@ impl Document<'_> {
         Ok(res)
     }
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageObjInfo {
+    pub index: u32,
+    pub rect: Rect,
+}
+
+impl Document<'_> {
+    /// Image objects in the page content (not annotations), display space.
+    pub fn image_objects(&self, page: u32) -> Result<Vec<ImageObjInfo>, CoreError> {
+        let p = load_page(&self.doc, page)?;
+        let mut out = Vec::new();
+        for (i, obj) in p.objects().iter().enumerate() {
+            if obj.as_image_object().is_some() {
+                out.push(ImageObjInfo { index: i as u32, rect: to_display_rect(&p, &obj.bounds()?.to_rect())? });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn image_object_at(&self, page: u32, at: Point) -> Result<Option<ImageObjInfo>, CoreError> {
+        let inside = |i: &ImageObjInfo| {
+            let [x, y, w, h] = i.rect;
+            at[0] >= x && at[0] <= x + w && at[1] >= y && at[1] <= y + h
+        };
+        Ok(self.image_objects(page)?.into_iter().rev().find(inside))
+    }
+
+    /// Removes an image from the page content. (Undo is a snapshot restore: the removed
+    /// object can't be put back at its index.)
+    pub fn image_delete(&mut self, page: u32, index: u32) -> Result<(), CoreError> {
+        let mut p = load_page(&self.doc, page)?;
+        let is_image = p.objects().get(index as PdfPageObjectIndex)?.as_image_object().is_some();
+        if !is_image {
+            return Err(CoreError::Invalid("not an image".into()));
+        }
+        p.objects_mut().remove_object_at_index(index as PdfPageObjectIndex)?;
+        p.regenerate_content()?;
+        self.garbage = true;
+        Ok(())
+    }
+}
