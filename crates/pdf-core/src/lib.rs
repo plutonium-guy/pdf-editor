@@ -7,6 +7,7 @@ mod error;
 mod geom;
 mod redact;
 mod text;
+mod text_select;
 
 pub use annot::{AnnotData, AnnotInfo, AnnotKind, ImageData, Point, Rect};
 pub use document::{Document, Rendered, MAX_BYTES};
