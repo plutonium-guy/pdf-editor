@@ -10,6 +10,12 @@ import { saveDocument } from '../save';
 import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
 import type { FontLibrary } from '../../edit/fonts';
 import { openStampDialog, type StampMode } from './stamp-dialog';
+import type { ObjectEdits, PdfLib } from '../../edit/objects';
+import { writeOutline, type Bookmark } from '../../edit/outline';
+import { openBookmarksDialog } from './bookmarks-dialog';
+import { openPropertiesDialog, type DocProps } from './properties-dialog';
+import type { PDFDict, PDFDocument } from 'pdf-lib';
+import type { Viewer } from '../viewer';
 
 export interface DocTool {
   label: string;
@@ -24,6 +30,9 @@ const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `
 
 export class DocTools {
   private tools: DocTool[] = [];
+  /** Set by main.ts once created. */
+  objects: ObjectEdits | null = null;
+  viewer: Viewer | null = null;
   private menu: HTMLElement | null = null;
   readonly button: HTMLButtonElement;
 
@@ -51,6 +60,8 @@ export class DocTools {
     this.add({ label: 'Compress…', run: () => this.compress() });
     this.add({ label: 'Protect with password…', when: () => !this.app.doc?.info.encrypted, run: () => this.protect() });
     this.add({ label: 'Remove password', when: () => !!this.app.doc?.info.encrypted, run: () => this.unlock() });
+    this.add({ label: 'Bookmarks…', run: () => this.bookmarks() });
+    this.add({ label: 'Document properties…', run: () => this.properties() });
     this.add({ label: 'Watermark…', run: () => this.stamp('watermark') });
     this.add({ label: 'Header & footer…', run: () => this.stamp('header') });
     this.add({ label: 'Page numbers…', run: () => this.stamp('numbers') });
@@ -101,6 +112,57 @@ export class DocTools {
   private close(): void {
     this.menu?.remove();
     this.menu = null;
+  }
+
+  private async bookmarks(): Promise<void> {
+    const doc = this.app.doc;
+    if (!doc || !this.objects) return;
+    const toTree = (items: { title: string; page: number | null; children: unknown[] }[]): Bookmark[] =>
+      items.map((i) => ({ title: i.title, page: i.page, children: toTree(i.children as never) }));
+    const tree = toTree((await (await this.app.getEngine()).outline()) as never);
+    const next = await openBookmarksDialog(tree, doc.info.pageCount, this.viewer?.currentPage() ?? 0);
+    if (!next) return;
+    await this.objects.run('Edit bookmarks', (pdf, lib) => writeOutline(pdf, lib, next));
+  }
+
+  private async properties(): Promise<void> {
+    const objects = this.objects;
+    if (!objects) return;
+    const lib = await objects.load();
+    const pdf = await lib.PDFDocument.load(await (await this.app.getEngine()).exportBytes(), { updateMetadata: false });
+    const v = await openPropertiesDialog({
+      title: pdf.getTitle() ?? '',
+      author: pdf.getAuthor() ?? '',
+      subject: pdf.getSubject() ?? '',
+      keywords: pdf.getKeywords() ?? '',
+      creator: pdf.getCreator() ?? '',
+      producer: pdf.getProducer() ?? '',
+    });
+    if (!v) return;
+    await objects.run('Edit document properties', (doc, l) => setProps(doc, l, v));
+  }
+
+  /** After redaction: bookmarks and properties can still hold the removed text. */
+  async offerCleanup(): Promise<void> {
+    const objects = this.objects;
+    if (!objects || this.app.doc?.info.encrypted) return;
+    const lib = await objects.load();
+    const pdf = await lib.PDFDocument.load(await (await this.app.getEngine()).exportBytes(), { updateMetadata: false });
+    const hasOutline = !!pdf.catalog.get(lib.PDFName.of('Outlines'));
+    const hasProps = !!(pdf.getTitle() || pdf.getAuthor() || pdf.getSubject() || pdf.getKeywords()) || !!pdf.catalog.get(lib.PDFName.of('Metadata'));
+    if (!hasOutline && !hasProps) return;
+    const { confirmDialog } = await import('../confirm-dialog');
+    const ok = await confirmDialog({
+      title: 'Also clean up document details?',
+      body: `The ${[hasOutline && 'bookmarks', hasProps && 'document properties'].filter(Boolean).join(' and ')} can still contain the text you redacted. Remove them?`,
+      confirm: 'Remove them',
+      cancel: 'Keep them',
+    });
+    if (!ok) return;
+    await objects.run('Remove document details', (doc, l) => {
+      writeOutline(doc, l, []);
+      setProps(doc, l, { title: '', author: '', subject: '', keywords: '', creator: '', producer: '', clearXmp: true });
+    });
   }
 
   private async stamp(mode: StampMode): Promise<void> {
@@ -251,4 +313,21 @@ function askText(title: string, label: string): Promise<string | null> {
     dlg.showModal();
     input.focus();
   });
+}
+
+/** Writes document properties; empty values are removed, not stored blank. */
+function setProps(pdf: PDFDocument, lib: PdfLib, v: DocProps): void {
+  // getInfoDict is private in pdf-lib's types but is the documented way to reach /Info.
+  const info = (pdf as unknown as { getInfoDict(): PDFDict }).getInfoDict();
+  const set = (key: string, value: string) => {
+    if (value) info.set(lib.PDFName.of(key), lib.PDFHexString.fromText(value));
+    else info.delete(lib.PDFName.of(key));
+  };
+  set('Title', v.title);
+  set('Author', v.author);
+  set('Subject', v.subject);
+  set('Keywords', v.keywords);
+  set('Creator', v.creator);
+  set('Producer', v.producer);
+  if (v.clearXmp) pdf.catalog.delete(lib.PDFName.of('Metadata'));
 }

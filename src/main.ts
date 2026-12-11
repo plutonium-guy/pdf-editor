@@ -66,7 +66,7 @@ setupSave(app);
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;
 const fontLibrary = new FontLibrary(import.meta.env.BASE_URL + 'fonts/');
-new DocTools(app, fontLibrary);
+const docTools = new DocTools(app, fontLibrary);
 setSignatureFonts(async () => {
   const list = await fontLibrary.families();
   const out: [string, string][] = [];
@@ -106,6 +106,8 @@ app.ribbon.onChange(() => {
 let forms: FormStore | null = null;
 const formsTab = new FormsTab(app, viewer, () => forms);
 const objectEdits = new ObjectEdits(app);
+docTools.objects = objectEdits;
+docTools.viewer = viewer;
 const fieldCreator = new FieldCreator(app, viewer, objectEdits);
 formsTab.onAddField = (t) => fieldCreator.start(t);
 const fieldDetector = new FieldDetector(app, viewer, objectEdits);
@@ -210,6 +212,7 @@ async function applyRedactions(confirmFirst: boolean): Promise<boolean> {
       },
       { effects: { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) } },
     );
+    void docTools.offerCleanup();
     return true;
   } catch (e) {
     showToast(`Couldn't apply redactions: ${(e as { message?: string }).message ?? e}`, 'error');
