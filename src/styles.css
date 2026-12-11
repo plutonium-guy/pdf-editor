@@ -466,3 +466,9 @@ select.form-list { padding: 0; }
 .btn.danger-text { color: var(--danger); }
 .pageimage-selection { position: absolute; z-index: 3; border: 1.5px dashed var(--accent); pointer-events: none; box-sizing: border-box; }
 .pageimage-delete { position: absolute; top: 6px; right: 6px; pointer-events: auto; background: var(--bg); color: var(--danger); box-shadow: var(--shadow); }
+.menu-sep { height: 1px; background: var(--border-2); margin: 4px 0; }
+.stamp-chip small { font-weight: 400; text-transform: none; margin-left: 4px; opacity: 0.8; }
+.viewer[data-draw-tool=whiteout] .page-slot { cursor: crosshair; }
+.sign-fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 248px; overflow-y: auto; padding: 2px; }
+.sign-font { min-width: 0; }
+.sign-font canvas { width: 100%; height: auto; display: block; }

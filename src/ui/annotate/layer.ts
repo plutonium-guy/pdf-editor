@@ -1,6 +1,6 @@
 /** Pointer handling for the drawing tools: live SVG previews in the page overlay, then commit. */
 import { DEFAULT_FAMILY } from '../../edit/fonts';
-import { NON_DRAWING } from './tools';
+import { NON_DRAWING, stampText } from './tools';
 import type { AnnotStore } from '../../edit/annotations';
 import type { Engine } from '../../engine/client';
 import type { AnnotData, Point, Rect } from '../../engine/protocol';
@@ -147,6 +147,9 @@ export class AnnotationLayer {
     let shape: SVGElement;
     if (d.tool === 'ink') {
       shape = svgEl('polyline', { ...stroke, points: d.points.map((p) => p.join(',')).join(' ') });
+    } else if (d.tool === 'whiteout') {
+      const [x, y, w, h] = rectBetween(d.start, d.cur, d.shift);
+      shape = svgEl('rect', { x, y, width: w, height: h, fill: '#ffffff', stroke: '#9aa0ad', 'stroke-width': 0.75, 'stroke-dasharray': '3 2' });
     } else if (d.tool === 'rect' || d.tool === 'ellipse') {
       const [x, y, w, h] = rectBetween(d.start, d.cur, d.shift);
       shape = d.tool === 'rect'
@@ -219,7 +222,11 @@ export class AnnotationLayer {
       const big = Math.max(...xs) - Math.min(...xs) >= MIN_DRAG || Math.max(...ys) - Math.min(...ys) >= MIN_DRAG;
       if (big) data = { ...this.base('ink'), paths: [simplify(d.points, INK_EPSILON)] };
     } else if (dx >= MIN_DRAG || dy >= MIN_DRAG) {
-      if (d.tool === 'rect' || d.tool === 'ellipse') {
+      if (d.tool === 'whiteout') {
+        // A white, borderless box: covers content (it doesn't remove it — that's Redact).
+        const r = rectBetween(d.start, d.cur, d.shift);
+        data = { ...this.base('rect'), rect: r, color: '#ffffff', fill: '#ffffff', opacity: 1, width: 0.1 };
+      } else if (d.tool === 'rect' || d.tool === 'ellipse') {
         const r = rectBetween(d.start, d.cur, d.shift);
         data = { ...this.base(d.tool), rect: r };
       } else if (d.tool === 'line' || d.tool === 'arrow') {
@@ -238,11 +245,12 @@ export class AnnotationLayer {
   }
 
   private async place(page: number, tool: 'note' | 'stamp', p: Point): Promise<void> {
-    const [w, h] = tool === 'note' ? [NOTE_SIZE, NOTE_SIZE] : STAMP_SIZE;
+    const text = stampText(this.tools.stamp);
+    const [w, h] = tool === 'note' ? [NOTE_SIZE, NOTE_SIZE] : text.includes('\n') ? [STAMP_SIZE[0] + 20, STAMP_SIZE[1] + 10] : STAMP_SIZE;
     const rect: Rect = [p[0] - w / 2, p[1] - h / 2, w, h];
     const data: AnnotData = tool === 'note'
       ? { ...this.base('note'), rect, text: '', color: '#ffd400' }
-      : { ...this.base('stamp'), rect, text: this.tools.stamp.label, color: this.tools.stamp.color };
+      : { ...this.base('stamp'), rect, text, color: this.tools.stamp.color };
     await this.commit(page, tool, data);
   }
 

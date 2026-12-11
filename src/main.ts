@@ -3,6 +3,7 @@ import { Engine } from './engine/client';
 import { AnnotStore } from './edit/annotations';
 import { FormStore } from './edit/forms';
 import { FontLibrary } from './edit/fonts';
+import { setSignatureFonts } from './ui/sign/sign-dialog';
 import { ContentStore } from './edit/content';
 import { EditTextLayer } from './ui/annotate/edit-text';
 import { LinkStore } from './edit/links';
@@ -60,6 +61,15 @@ setupSave(app);
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;
 const fontLibrary = new FontLibrary(import.meta.env.BASE_URL + 'fonts/');
+setSignatureFonts(async () => {
+  const list = await fontLibrary.families();
+  const out: [string, string][] = [];
+  for (const f of list.filter((x) => x.category === 'script')) {
+    const url = await fontLibrary.url(f.family);
+    if (url) out.push([f.family, url]);
+  }
+  return out;
+});
 const annotTools = new AnnotateTools(app.ribbon);
 const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
 const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, () => app.ribbon.activeTab === 'annotate');
@@ -72,6 +82,16 @@ const properties = new PropertiesPanel(app.rightPanel, () => store, selection, (
   viewer.goTo(page);
   selection.select(id);
 }, fontLibrary);
+annotTools.onChange((t) => {
+  if (t !== 'whiteout') return;
+  try {
+    if (localStorage.getItem('pdf-editor.whiteout-hint')) return;
+    localStorage.setItem('pdf-editor.whiteout-hint', '1');
+  } catch {
+    // storage blocked: show the hint every time
+  }
+  showToast('Whiteout covers content; it doesn’t remove it. Use Redact to remove content for good.');
+});
 app.ribbon.onChange(() => {
   layer.syncCursor();
   if (!editing()) selection.select(null);
@@ -219,6 +239,8 @@ app.on('docOpened', async (doc) => {
   store.prepare = async (d) => {
     if (d.fontFamily && (d.kind === 'text' || d.kind === 'stamp')) {
       await fontLibrary.ensure(engine, d.fontFamily, d.kind === 'stamp' || !!d.bold, !!d.italic);
+      // A stamp's "by … · date" line uses the regular face.
+      if (d.kind === 'stamp' && d.text?.includes('\n')) await fontLibrary.ensure(engine, d.fontFamily, false, false);
     }
   };
   store.onChange(() => {
