@@ -1,6 +1,7 @@
 import type { Engine } from '../engine/client';
 import type { DocInfo, EngineError, PageSizes } from '../engine/protocol';
 import { History } from '../edit/history';
+import { isImageFile } from '../edit/image-files';
 import { createDropzone, MAX_BYTES } from './dropzone';
 import { icon } from './icons';
 import { askPassword } from './password-dialog';
@@ -190,6 +191,7 @@ export class App {
 
   private async openFiles(files: File[]): Promise<void> {
     const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    if (!pdfs.length && files.some(isImageFile)) return this.openImages(files.filter(isImageFile));
     const first = pdfs[0] ?? files[0];
     if (this.doc && pdfs.length > 1 && this.addFiles) {
       const add = await confirmDialog({
@@ -206,6 +208,23 @@ export class App {
     void this.openFile(first).then((ok) => {
       if (ok && files.length > 1) showToast(MESSAGES.multiple);
     });
+  }
+
+  /** Builds a new, unsaved PDF from images (after the layout dialog) and opens it. */
+  private async openImages(images: File[]): Promise<void> {
+    const { openImagesDialog } = await import('./images-dialog');
+    const choice = await openImagesDialog(images);
+    if (!choice) return;
+    let bytes: Uint8Array;
+    try {
+      const { imageFilesToPdf } = await import('../edit/image-files');
+      bytes = await imageFilesToPdf(choice.files, choice.options);
+    } catch (e) {
+      showToast(`Couldn’t create the PDF: ${(e as { message?: string }).message ?? e}`, 'error');
+      return;
+    }
+    const file = new File([bytes as BlobPart], 'images.pdf', { type: 'application/pdf' });
+    if (await this.openFile(file)) this.history.markUnsaved();
   }
 
   /**

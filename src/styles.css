@@ -499,3 +499,4 @@ select.form-list { padding: 0; }
 .bm-list li { display: flex; align-items: center; gap: 4px; }
 .bm-list .text-input { flex: 1; min-width: 0; }
 .bm-list .text-input.num { flex: 0 0 64px; }
+.img-list li .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
