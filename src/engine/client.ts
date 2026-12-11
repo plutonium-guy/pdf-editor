@@ -245,6 +245,22 @@ export class Engine {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
   }
 
+  /** The document's current bytes, unpurged (for an external object editor). */
+  exportBytes(): Promise<Uint8Array> {
+    return this.doc<Uint8Array>({ op: 'exportBytes' });
+  }
+
+  /** Replaces the document with an edited copy (annotation ids kept when each page's
+   * annotation order is). */
+  replaceBytes(bytes: ArrayBuffer): Promise<{ hasForm: boolean; pageSizes: PageSizes }> {
+    return this.doc({ op: 'replaceBytes', bytes }, [bytes]);
+  }
+
+  /** Display rect → PDF user space [x, y, w, h] (bottom-left origin). */
+  displayToPdf(page: number, rect: Rect): Promise<Rect> {
+    return this.doc<Rect>({ op: 'displayToPdf', page, rect });
+  }
+
   /** Registers a bundled TrueType font (`"Family|style"`) with the active document. */
   fontLoad(key: string, bytes: ArrayBuffer): Promise<void> {
     return this.doc<void>({ op: 'fontLoad', key, bytes }, [bytes]);

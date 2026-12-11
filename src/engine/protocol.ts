@@ -195,6 +195,9 @@ export type Request =
   | { id: number; op: 'formSetChecked'; docId: number; fieldId: string; on: boolean }
   | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
   | { id: number; op: 'pageSizes'; docId: number }
+  | { id: number; op: 'exportBytes'; docId: number }
+  | { id: number; op: 'replaceBytes'; docId: number; bytes: ArrayBuffer }
+  | { id: number; op: 'displayToPdf'; docId: number; page: number; rect: Rect }
   | { id: number; op: 'textObjects'; docId: number; page: number }
   | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
   | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }

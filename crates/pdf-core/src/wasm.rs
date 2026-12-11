@@ -230,6 +230,23 @@ impl PdfDoc {
         self.doc.link_restore(id).map_err(js)
     }
 
+    // --- object edits (external writer) ---
+
+    pub fn export_bytes(&self) -> Result<Vec<u8>, JsError> {
+        self.doc.export_bytes().map_err(js)
+    }
+
+    /// Returns whether the edited document has an interactive form.
+    pub fn replace_bytes(&mut self, bytes: Vec<u8>) -> Result<bool, JsError> {
+        self.doc.replace_bytes(bytes).map_err(js)?;
+        Ok(self.doc.has_form())
+    }
+
+    pub fn display_to_pdf(&self, page: u32, rect: Vec<f32>) -> Result<Vec<f32>, JsError> {
+        let r = <[f32; 4]>::try_from(rect.as_slice()).map_err(|_| js(CoreError::Invalid("bad rect".into())))?;
+        Ok(self.doc.display_to_pdf(page, r).map_err(js)?.to_vec())
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

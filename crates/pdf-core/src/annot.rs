@@ -266,6 +266,26 @@ impl AnnotMap {
         }
     }
 
+    /// After the document was replaced by an edited copy: pages with more annotations get fresh
+    /// ids for the extra ones (writers append); pages with fewer forget their ids.
+    pub(crate) fn reconcile(&mut self, count: impl Fn(u32) -> Option<usize>) {
+        let pages: Vec<u32> = self.pages.keys().copied().collect();
+        for p in pages {
+            let have = self.pages[&p].len();
+            match count(p) {
+                Some(n) if n >= have => {
+                    for _ in have..n {
+                        let id = self.fresh_id();
+                        self.pages.get_mut(&p).unwrap().push(Slot { id, data: None, deleted: false });
+                    }
+                }
+                _ => {
+                    self.pages.remove(&p);
+                }
+            }
+        }
+    }
+
     /// Records an annotation appended by another module (e.g. a link); returns its new id.
     pub(crate) fn push_slot(&mut self, page: u32) -> String {
         let id = self.fresh_id();

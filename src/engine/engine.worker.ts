@@ -34,6 +34,9 @@ interface PdfDoc {
   text_rects_between(page: number, fx: number, fy: number, tx: number, ty: number): Float32Array;
   save_flattened(): Uint8Array;
   font_load(key: string, bytes: Uint8Array): void;
+  export_bytes(): Uint8Array;
+  replace_bytes(bytes: Uint8Array): boolean;
+  display_to_pdf(page: number, rect: Float32Array): Float32Array;
   text_objects(page: number): unknown;
   text_object_at(page: number, x: number, y: number): unknown;
   text_edit(page: number, index: number, edit: unknown): void;
@@ -234,6 +237,17 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
       return [null, []];
+    case 'exportBytes': {
+      const bytes = requireDoc(req.docId).export_bytes();
+      return [bytes, [bytes.buffer]];
+    }
+    case 'replaceBytes': {
+      const doc = requireDoc(req.docId);
+      const hasForm = doc.replace_bytes(new Uint8Array(req.bytes));
+      return [{ hasForm, pageSizes: sizesOf(doc) }, []];
+    }
+    case 'displayToPdf':
+      return [[...requireDoc(req.docId).display_to_pdf(req.page, new Float32Array(req.rect))], []];
     case 'fontLoad':
       requireDoc(req.docId).font_load(req.key, new Uint8Array(req.bytes));
       return [null, []];
