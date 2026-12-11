@@ -2,6 +2,7 @@
 //! Plain Rust (natively testable) plus a thin wasm-bindgen layer in `wasm`.
 
 mod annot;
+mod content;
 mod document;
 mod error;
 mod fonts;
@@ -13,6 +14,7 @@ mod text;
 mod text_select;
 
 pub use annot::{AnnotData, AnnotInfo, AnnotKind, ImageData, Point, Rect};
+pub use content::{TextEdit, TextEditUndo, TextObjInfo};
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
 pub use forms::{FieldInfo, FieldKind};

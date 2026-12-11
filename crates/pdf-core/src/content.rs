@@ -1,0 +1,266 @@
+//! Existing page content: text objects (list, edit in place, undo) — and, later, images.
+//!
+//! Edits never remove objects, so object indices stay valid for undo: an edit in the same font
+//! changes the object; a font change empties the old object (its text is gone from the file)
+//! and appends a replacement with the same transform.
+
+use crate::annot::load_page;
+use crate::error::CoreError;
+use crate::fonts::style_key;
+use crate::geom::to_display_rect;
+use crate::{Document, Point, Rect};
+use pdfium_render::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextObjInfo {
+    pub index: u32,
+    pub rect: Rect,
+    pub text: String,
+    /// Font name without the subset prefix ("ABCDEF+").
+    pub font: String,
+    /// Displayed size in points.
+    pub size: f32,
+    pub color: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub editable: bool,
+    /// The bundled family that best matches this font (for replacement / style changes).
+    pub closest: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TextEdit {
+    pub text: String,
+    /// Displayed size in points.
+    pub size: Option<f32>,
+    pub color: Option<String>,
+    /// A bundled family (`font_load`ed); setting it, or bold/italic, switches the font.
+    pub font_family: Option<String>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextEditUndo {
+    pub page: u32,
+    pub index: u32,
+    old_text: String,
+    old_unscaled: f32,
+    old_color: [u8; 4],
+    appended: Option<u32>,
+}
+
+/// Windows-1252 characters a non-embedded simple font (e.g. Helvetica) can show.
+const WIN_ANSI_EXTRA: &str = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+
+fn strip_subset(name: &str) -> &str {
+    match name.split_once('+') {
+        Some((tag, rest)) if tag.len() == 6 && tag.chars().all(|c| c.is_ascii_uppercase()) => rest,
+        _ => name,
+    }
+}
+
+fn hex(c: PdfColor) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+}
+
+fn closest(font: &PdfFont) -> &'static str {
+    let n = font.name().to_lowercase();
+    if font.is_fixed_pitch() || n.contains("courier") || n.contains("mono") {
+        "Liberation Mono"
+    } else if font.is_serif() || n.contains("times") || n.contains("serif") && !n.contains("sans") || n.contains("georgia") {
+        "Liberation Serif"
+    } else {
+        "Liberation Sans"
+    }
+}
+
+fn info(page: &PdfPage, index: usize, t: &PdfPageTextObject, obj: &PdfPageObject) -> Result<TextObjInfo, CoreError> {
+    let font = t.font();
+    let name = strip_subset(&font.name()).to_string();
+    let lname = name.to_lowercase();
+    let text = t.text();
+    Ok(TextObjInfo {
+        index: index as u32,
+        rect: to_display_rect(page, &obj.bounds()?.to_rect())?,
+        editable: !text.trim().is_empty(),
+        size: t.scaled_font_size().value,
+        color: hex(obj.fill_color()?),
+        bold: matches!(
+            font.weight(),
+            Ok(PdfFontWeight::Weight600 | PdfFontWeight::Weight700Bold | PdfFontWeight::Weight800 | PdfFontWeight::Weight900)
+        ) || matches!(font.weight(), Ok(PdfFontWeight::Custom(w)) if w >= 600)
+            || font.is_bold_reenforced()
+            || lname.contains("bold"),
+        italic: font.is_italic() || lname.contains("italic") || lname.contains("oblique"),
+        closest: closest(&font).to_string(),
+        font: name,
+        text,
+    })
+}
+
+fn parse_hex(s: &str) -> Result<PdfColor, CoreError> {
+    let bad = || CoreError::Invalid(format!("bad color {s:?}"));
+    let h = s.strip_prefix('#').filter(|h| h.len() == 6).ok_or_else(bad)?;
+    let v = u32::from_str_radix(h, 16).map_err(|_| bad())?;
+    Ok(PdfColor::new((v >> 16) as u8, (v >> 8) as u8, v as u8, 255))
+}
+
+fn norm(s: &str) -> String {
+    s.replace('\u{a0}', " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+impl Document<'_> {
+    pub fn text_objects(&self, page: u32) -> Result<Vec<TextObjInfo>, CoreError> {
+        let p = load_page(&self.doc, page)?;
+        let mut out = Vec::new();
+        for (i, obj) in p.objects().iter().enumerate() {
+            if let Some(t) = obj.as_text_object() {
+                out.push(info(&p, i, t, &obj)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The topmost editable text object under a display point (2 pt tolerance).
+    pub fn text_object_at(&self, page: u32, at: Point) -> Result<Option<TextObjInfo>, CoreError> {
+        let hit = |o: &TextObjInfo| {
+            let [x, y, w, h] = o.rect;
+            o.editable && at[0] >= x - 2.0 && at[0] <= x + w + 2.0 && at[1] >= y - 2.0 && at[1] <= y + h + 2.0
+        };
+        Ok(self.text_objects(page)?.into_iter().rev().find(hit))
+    }
+
+    /// Characters of `text` the object's own font can't show (unique, in order).
+    fn missing_glyphs(&self, p: &PdfPage, font: &PdfFont, text: &str) -> String {
+        let name = font.name();
+        let subset = strip_subset(&name) != name;
+        let mut ok: std::collections::HashSet<char> = std::collections::HashSet::new();
+        if subset {
+            // A subset only has the glyphs used with it: allow those seen with this font.
+            for obj in p.objects().iter() {
+                if let Some(t) = obj.as_text_object() {
+                    if t.font().name() == name {
+                        ok.extend(t.text().chars());
+                    }
+                }
+            }
+        }
+        let mut missing = String::new();
+        for c in text.chars() {
+            if c.is_whitespace() || missing.contains(c) {
+                continue;
+            }
+            let fine = if subset {
+                ok.contains(&c)
+            } else if !font.is_embedded().unwrap_or(false) {
+                (c as u32) < 0x100 || WIN_ANSI_EXTRA.contains(c)
+            } else {
+                true
+            };
+            if !fine {
+                missing.push(c);
+            }
+        }
+        missing
+    }
+
+    /// Edits text object `index` on `page`; returns what `text_restore` needs to undo it.
+    pub fn text_edit(&mut self, page: u32, index: u32, e: &TextEdit) -> Result<TextEditUndo, CoreError> {
+        // Decide the target font first (font_token needs &mut self, before borrowing the page).
+        let current = self
+            .text_objects(page)?
+            .into_iter()
+            .find(|o| o.index == index)
+            .ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
+        let style_change = e.bold.is_some_and(|b| b != current.bold) || e.italic.is_some_and(|i| i != current.italic);
+        let family = e.font_family.clone().or_else(|| style_change.then(|| current.closest.clone()));
+        let token = match &family {
+            Some(f) => {
+                let key = style_key(f, e.bold.unwrap_or(current.bold), e.italic.unwrap_or(current.italic));
+                Some(self.font_token(&key).ok_or_else(|| CoreError::Invalid(format!("font {key} is not loaded")))?)
+            }
+            None => None,
+        };
+        let color = e.color.as_deref().map(parse_hex).transpose()?;
+
+        let mut p = load_page(&self.doc, page)?;
+        let (old_text, old_unscaled, scale, fill, matrix, missing) = {
+            let obj = p.objects().get(index as PdfPageObjectIndex)?;
+            let t = obj.as_text_object().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
+            let unscaled = t.unscaled_font_size().value;
+            let missing = if token.is_none() { self.missing_glyphs(&p, &t.font(), &e.text) } else { String::new() };
+            (t.text(), unscaled, t.scaled_font_size().value / unscaled.max(0.001), t.fill_color()?, t.matrix()?, missing)
+        };
+        if !missing.is_empty() {
+            return Err(CoreError::MissingGlyphs(missing));
+        }
+        let undo_color = [fill.red(), fill.green(), fill.blue(), fill.alpha()];
+        let new_unscaled = e.size.map(|s| s / scale).unwrap_or(old_unscaled);
+        let set = |p: &PdfPage, text: &str, size: f32, c: PdfColor| -> Result<(), CoreError> {
+            let mut o = p.objects().get(index as PdfPageObjectIndex)?;
+            let t = o.as_text_object_mut().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
+            t.set_text(text)?;
+            t.set_unscaled_font_size(PdfPoints::new(size))?;
+            t.set_fill_color(c)?;
+            Ok(())
+        };
+
+        match token {
+            None => {
+                set(&p, &e.text, new_unscaled, color.unwrap_or(fill))?;
+                p.regenerate_content()?;
+                drop(p);
+                // Safety net: the font must give back what we wrote.
+                let back = {
+                    let p = load_page(&self.doc, page)?;
+                    let o = p.objects().get(index as PdfPageObjectIndex)?;
+                    o.as_text_object().map(|t| t.text()).unwrap_or_default()
+                };
+                if norm(&back) != norm(&e.text) {
+                    let mut p = load_page(&self.doc, page)?;
+                    set(&p, &old_text, old_unscaled, fill)?;
+                    p.regenerate_content()?;
+                    let missing: String = e.text.chars().filter(|c| !c.is_whitespace() && !back.contains(*c)).collect();
+                    return Err(CoreError::MissingGlyphs(if missing.is_empty() { e.text.clone() } else { missing }));
+                }
+                Ok(TextEditUndo { page, index, old_text, old_unscaled, old_color: undo_color, appended: None })
+            }
+            Some(token) => {
+                let mut n = PdfPageTextObject::new(&self.doc, &e.text, token, PdfPoints::new(new_unscaled))?;
+                n.apply_matrix(matrix)?;
+                n.set_fill_color(color.unwrap_or(fill))?;
+                set(&p, "", old_unscaled, fill)?;
+                p.objects_mut().add_text_object(n)?;
+                let appended = (p.objects().len() - 1) as u32;
+                p.regenerate_content()?;
+                Ok(TextEditUndo { page, index, old_text, old_unscaled, old_color: undo_color, appended: Some(appended) })
+            }
+        }
+    }
+
+    /// Exactly undoes a `text_edit`.
+    pub fn text_restore(&mut self, u: &TextEditUndo) -> Result<(), CoreError> {
+        let mut p = load_page(&self.doc, u.page)?;
+        {
+            if let Some(a) = u.appended {
+                let mut o = p.objects().get(a as PdfPageObjectIndex)?;
+                if let Some(t) = o.as_text_object_mut() {
+                    t.set_text("")?;
+                }
+            }
+            let mut o = p.objects().get(u.index as PdfPageObjectIndex)?;
+            let t = o.as_text_object_mut().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
+            t.set_text(&u.old_text)?;
+            t.set_unscaled_font_size(PdfPoints::new(u.old_unscaled))?;
+            let [r, g, b, a] = u.old_color;
+            t.set_fill_color(PdfColor::new(r, g, b, a))?;
+        }
+        p.regenerate_content()?;
+        Ok(())
+    }
+}

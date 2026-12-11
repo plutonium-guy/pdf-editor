@@ -170,6 +170,27 @@ impl PdfDoc {
         self.doc.font_load(key, bytes).map_err(js)
     }
 
+    // --- existing content ---
+
+    pub fn text_objects(&self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.text_objects(page).map_err(js)?)
+    }
+
+    pub fn text_object_at(&self, page: u32, x: f32, y: f32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.text_object_at(page, [x, y]).map_err(js)?)
+    }
+
+    /// Returns the undo record (pass it back to `text_restore`).
+    pub fn text_edit(&mut self, page: u32, index: u32, edit: JsValue) -> Result<JsValue, JsError> {
+        let e: crate::TextEdit = serde_wasm_bindgen::from_value(edit).map_err(|e| js(CoreError::Invalid(format!("bad edit: {e}"))))?;
+        to_js(&self.doc.text_edit(page, index, &e).map_err(js)?)
+    }
+
+    pub fn text_restore(&mut self, undo: JsValue) -> Result<(), JsError> {
+        let u: crate::TextEditUndo = serde_wasm_bindgen::from_value(undo).map_err(|e| js(CoreError::Invalid(format!("bad undo: {e}"))))?;
+        self.doc.text_restore(&u).map_err(js)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {
