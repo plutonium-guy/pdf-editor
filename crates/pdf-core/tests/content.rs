@@ -272,3 +272,15 @@ fn replace_all_never_damages_the_page() {
     }
     assert!(r.replaced + r.missing + r.skipped >= 1, "{r:?}");
 }
+
+#[test]
+fn reflow_can_be_accepted_and_reports_how_many_lines_move() {
+    let mut d = open("real-text.pdf");
+    let o = find(&d, 0, "Plain editable line");
+    match d.text_edit(0, o.index, &edit("Plain edited line")) {
+        Err(pdf_core::CoreError::LayoutChanged(n)) => assert!(n >= 1, "{n}"),
+        other => panic!("{other:?}"),
+    }
+    d.text_edit(0, o.index, &TextEdit { text: "Plain edited line".into(), allow_reflow: true, ..Default::default() }).unwrap();
+    assert!(d.page_text(0).unwrap().contains("Plain edited line"));
+}

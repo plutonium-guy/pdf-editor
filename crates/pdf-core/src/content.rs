@@ -41,6 +41,8 @@ pub struct TextEdit {
     pub font_family: Option<String>,
     pub bold: Option<bool>,
     pub italic: Option<bool>,
+    /// Accept that other lines on the page reflow (PDFium can't keep Tc/Tw/Tz spacing).
+    pub allow_reflow: bool,
 }
 
 /// Windows-1252 characters a non-embedded simple font (e.g. Helvetica) can show.
@@ -265,12 +267,15 @@ impl Document<'_> {
         }
         // 2. Nothing else may move: PDFium rewrites the whole content stream and drops spacing
         //    operators (Tc/Tw/Tz) and kerning some generators rely on.
-        let moved = layout.iter().any(|(i, r)| match after.iter().find(|o| o.index == *i) {
-            Some(o) => r.iter().zip(o.rect).any(|(a, b)| (a - b).abs() > 0.6),
-            None => true,
-        });
-        if moved {
-            return Err(CoreError::LayoutChanged);
+        let moved = layout
+            .iter()
+            .filter(|(i, r)| match after.iter().find(|o| o.index == *i) {
+                Some(o) => r.iter().zip(o.rect).any(|(a, b)| (a - b).abs() > 0.6),
+                None => true,
+            })
+            .count();
+        if moved > 0 && !e.allow_reflow {
+            return Err(CoreError::LayoutChanged(moved as u32));
         }
         Ok(())
     }
@@ -360,11 +365,11 @@ impl Document<'_> {
                         match self.text_edit(p, o.index, &e) {
                             Ok(()) => res.replaced += n,
                             Err(CoreError::MissingGlyphs(_)) => res.missing += n,
-                            Err(CoreError::LayoutChanged) => res.skipped += n,
+                            Err(CoreError::LayoutChanged(_)) => res.skipped += n,
                             Err(e) => return Err(e),
                         }
                     }
-                    Err(CoreError::LayoutChanged) => res.skipped += n,
+                    Err(CoreError::LayoutChanged(_)) => res.skipped += n,
                     Err(e) => return Err(e),
                 }
             }
@@ -415,3 +420,4 @@ impl Document<'_> {
         Ok(())
     }
 }
+

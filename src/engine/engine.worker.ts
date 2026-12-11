@@ -36,8 +36,7 @@ interface PdfDoc {
   font_load(key: string, bytes: Uint8Array): void;
   text_objects(page: number): unknown;
   text_object_at(page: number, x: number, y: number): unknown;
-  text_edit(page: number, index: number, edit: unknown): unknown;
-  text_restore(undo: unknown): void;
+  text_edit(page: number, index: number, edit: unknown): void;
   links(page: number): unknown;
   image_object_at(page: number, x: number, y: number): unknown;
   image_delete(page: number, index: number): void;
@@ -234,9 +233,6 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [null, []];
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
-      return [null, []];
-    case 'textRestore':
-      requireDoc(req.docId).text_restore(req.undo);
       return [null, []];
     case 'fontLoad':
       requireDoc(req.docId).font_load(req.key, new Uint8Array(req.bytes));

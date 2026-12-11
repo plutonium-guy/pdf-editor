@@ -21,7 +21,8 @@ export const DEFAULT_FAMILY = 'Liberation Sans';
 export class FontLibrary {
   private manifest: Promise<FontFamily[]> | null = null;
   private files = new Map<string, Promise<ArrayBuffer>>();
-  private loaded = new Set<string>();
+  /** Per engine instance (a restarted engine starts document ids from 1 again). */
+  private loaded = new WeakMap<object, Set<string>>();
 
   constructor(
     private base: string,
@@ -49,7 +50,9 @@ export class FontLibrary {
   async ensure(engine: Pick<Engine, 'fontLoad' | 'activeDoc'>, family: string, bold: boolean, italic: boolean): Promise<boolean> {
     const key = `${family}|${styleOf(bold, italic)}`;
     const docKey = `${engine.activeDoc}:${key}`;
-    if (this.loaded.has(docKey)) return true;
+    let done = this.loaded.get(engine);
+    if (!done) this.loaded.set(engine, (done = new Set()));
+    if (done.has(docKey)) return true;
     const url = await this.url(family, bold, italic);
     if (!url) return false;
     let file = this.files.get(url);
@@ -63,7 +66,7 @@ export class FontLibrary {
     }
     const bytes = await file;
     await engine.fontLoad(key, bytes.slice(0));
-    this.loaded.add(docKey);
+    done.add(docKey);
     return true;
   }
 }

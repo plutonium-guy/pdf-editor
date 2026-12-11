@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -201,10 +201,11 @@ export class Engine {
     return this.doc<TextObjInfo | null>({ op: 'textObjectAt', page, at });
   }
 
-  /** Edits existing text; rejects `missing_glyphs` (message lists the characters) when the
-   * object's font can't show them. Resolves with the undo record for `textRestore`. */
-  textEdit(page: number, index: number, edit: TextEdit): Promise<TextEditUndo> {
-    return this.doc<TextEditUndo>({ op: 'textEdit', page, index, edit });
+  /** Edits existing text, or leaves the page untouched and rejects: `missing_glyphs` (the
+   * message lists the characters) or `layout_changed` (message = how many other lines would
+   * reflow; retry with `allowReflow`). Undo with a snapshot taken before. */
+  textEdit(page: number, index: number, edit: TextEdit): Promise<void> {
+    return this.doc<void>({ op: 'textEdit', page, index, edit });
   }
 
   /** Replaces inside text objects: everywhere, on `page`, or in the object under `at`. */
@@ -242,10 +243,6 @@ export class Engine {
 
   linkRestore(id: string): Promise<void> {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
-  }
-
-  textRestore(undo: TextEditUndo): Promise<void> {
-    return this.doc<void>({ op: 'textRestore', undo });
   }
 
   /** Registers a bundled TrueType font (`"Family|style"`) with the active document. */

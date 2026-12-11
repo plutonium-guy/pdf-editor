@@ -119,20 +119,31 @@ search.onReplace = async (query, caseSensitive, replacement, hit, total) => {
   const c = content;
   const eng = app.engineNow;
   if (!c || !eng) return;
-  // Characters beyond Latin-1 need a bundled font when the original font lacks them.
-  if (/[^\u0000-\u00ff]/.test(replacement)) {
+  // Fonts embedded as subsets often lack the replacement's characters: have bundled
+  // fallbacks ready (cached after the first replace).
+  try {
     for (const f of ['Liberation Sans', 'Liberation Serif', 'Liberation Mono']) await fontLibrary.ensure(eng, f, false, false);
+  } catch {
+    // offline and not cached: replacements that need a fallback are reported as missing
   }
   const at = hit ? ([hit.rects[0][0] + hit.rects[0][2] / 2, hit.rects[0][1] + hit.rects[0][3] / 2] as [number, number]) : undefined;
   try {
     const r = await c.replace(query, replacement, caseSensitive, hit?.page, at);
     if (hit) {
-      if (!r.replaced) showToast(r.missing ? 'This match can’t be replaced: no font has those characters.' : 'This match spans several text runs and can’t be replaced.');
+      if (!r.replaced)
+        showToast(
+          r.missing
+            ? 'This match can’t be replaced: no font has those characters.'
+            : r.skipped
+              ? 'Replacing this would change the spacing of other lines; edit the line with Edit text instead.'
+              : 'This match spans several text runs and can’t be replaced.',
+        );
       return;
     }
-    const skipped = Math.max(0, total - r.replaced - r.missing);
+    const spans = Math.max(0, total - r.replaced - r.missing - r.skipped);
     const parts = [`Replaced ${r.replaced} match${r.replaced === 1 ? '' : 'es'}.`];
-    if (skipped) parts.push(`${skipped} span several text runs and were skipped.`);
+    if (spans) parts.push(`${spans} span several text runs and were skipped.`);
+    if (r.skipped) parts.push(`${r.skipped} would change the spacing of other lines and were skipped (edit them one by one).`);
     if (r.missing) parts.push(`${r.missing} need characters no font here has.`);
     showToast(parts.join(' '));
   } catch (e) {
@@ -237,21 +248,22 @@ app.on('docOpened', async (doc) => {
     pagesTab.invalidate(pages);
   });
   store.prepare = async (d) => {
-    if (d.fontFamily && (d.kind === 'text' || d.kind === 'stamp')) {
-      await fontLibrary.ensure(engine, d.fontFamily, d.kind === 'stamp' || !!d.bold, !!d.italic);
+    if (!d.fontFamily || (d.kind !== 'text' && d.kind !== 'stamp')) return;
+    try {
+      if (!(await fontLibrary.ensure(engine, d.fontFamily, d.kind === 'stamp' || !!d.bold, !!d.italic))) throw new Error('font unavailable');
       // A stamp's "by … · date" line uses the regular face.
       if (d.kind === 'stamp' && d.text?.includes('\n')) await fontLibrary.ensure(engine, d.fontFamily, false, false);
+    } catch {
+      // Offline before the font was ever downloaded: use the built-in font rather than fail.
+      d.fontFamily = null;
+      showToast('Couldn’t load the font, so the built-in one was used.');
     }
   };
   store.onChange(() => {
     selectionLayer.draw();
     void properties.render();
   });
-  content = new ContentStore(engine, app.history, (pages) => {
-    viewer.refresh(pages);
-    thumbs.invalidate(pages);
-    pagesTab.invalidate(pages);
-  });
+  content = new ContentStore(app);
   links = new LinkStore(engine, app);
   links.onChange(() => void linkLayer.draw());
   forms = new FormStore(engine, app, (pages) => {
@@ -289,10 +301,16 @@ app.on('docOpened', async (doc) => {
 app.on('docChanged', async (doc) => {
   const keep = viewer.currentPage();
   selection.select(null);
-  search.reset();
-  viewer.load(doc.info.pageSizes);
-  thumbs.load(doc.info.pageSizes);
-  viewer.goTo(Math.min(keep, doc.info.pageCount - 1));
+  if (app.lastReloadChangedPages) {
+    search.reset();
+    viewer.load(doc.info.pageSizes);
+    thumbs.load(doc.info.pageSizes);
+    viewer.goTo(Math.min(keep, doc.info.pageCount - 1));
+  } else {
+    // Same pages (text edit, form values…): re-render in place, no flicker.
+    viewer.refresh();
+    thumbs.invalidate();
+  }
   store?.invalidateAll();
   forms?.invalidateAll();
   links?.invalidateAll();

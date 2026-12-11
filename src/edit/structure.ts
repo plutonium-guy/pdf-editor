@@ -26,9 +26,9 @@ export async function runStructural(
   host: StructuralHost,
   label: string,
   op: (e: Engine) => Promise<void>,
-  opts: { effects?: StructuralEffects; pagesChanged?: boolean } = {},
+  opts: { effects?: StructuralEffects; pagesChanged?: boolean; rollbackOnError?: boolean } = {},
 ): Promise<void> {
-  const { effects, pagesChanged = true } = opts;
+  const { effects, pagesChanged = true, rollbackOnError = true } = opts;
   const e = await host.getEngine();
   let before = 0;
   /** Taken lazily on the first undo: until then the document is in the "after" state. */
@@ -55,7 +55,8 @@ export async function runStructural(
       try {
         await op(e);
       } catch (err) {
-        host.reloadDoc(await e.restore(before), pagesChanged);
+        // Ops that leave the document untouched on failure skip the reload.
+        if (rollbackOnError) host.reloadDoc(await e.restore(before), pagesChanged);
         void e.dropSnapshot(before);
         throw err;
       }

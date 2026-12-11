@@ -9,6 +9,7 @@ export type CoreErrorCode =
   | 'invalid'
   | 'pdfium'
   | 'missing_glyphs'
+  | 'layout_changed'
   | 'engine_crashed';
 
 export interface EngineError {
@@ -145,13 +146,16 @@ export interface TextEdit {
   fontFamily?: string;
   bold?: boolean;
   italic?: boolean;
+  /** Accept that other lines on the page reflow (the engine can't keep their spacing). */
+  allowReflow?: boolean;
 }
 
 export interface ReplaceResult {
   replaced: number;
   /** Left alone: no font could show the replacement. */
   missing: number;
-  undos: TextEditUndo[];
+  /** Left alone: editing them would have reflowed other lines. */
+  skipped: number;
 }
 
 export interface ImageObjInfo {
@@ -168,8 +172,7 @@ export interface LinkInfo {
   target: LinkTarget;
 }
 
-/** Opaque undo record from `textEdit`. */
-export type TextEditUndo = { readonly __textEditUndo: unique symbol } & Record<string, unknown>;
+
 
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
@@ -195,7 +198,6 @@ export type Request =
   | { id: number; op: 'textObjects'; docId: number; page: number }
   | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
   | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }
-  | { id: number; op: 'textRestore'; docId: number; undo: TextEditUndo }
   | { id: number; op: 'links'; docId: number; page: number }
   | { id: number; op: 'imageObjectAt'; docId: number; page: number; at: Point }
   | { id: number; op: 'imageDelete'; docId: number; page: number; index: number }

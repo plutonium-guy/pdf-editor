@@ -206,11 +206,11 @@ export class EditTextLayer {
     s.fontFamily = /mono/i.test(fam) ? 'ui-monospace, Menlo, monospace' : /serif/i.test(fam) && !/sans/i.test(fam) ? 'Georgia, serif' : 'Arial, Helvetica, sans-serif';
   }
 
-  private close(): void {
-    const ed = this.editing;
+  /** Closes `ed` (default: the open editor) — never a newer one opened meanwhile. */
+  private close(ed = this.editing): void {
     if (!ed) return;
     ed.done = true;
-    this.editing = null;
+    if (this.editing === ed) this.editing = null;
     ed.box.remove();
   }
 
@@ -220,40 +220,53 @@ export class EditTextLayer {
     ed.done = true;
     const text = ed.input.value;
     const changed = text !== ed.info.text || Object.values(ed.style).some((v) => v !== undefined);
-    if (!changed) return this.close();
+    if (!changed) return this.close(ed);
     const edit: TextEdit = { text, ...ed.style };
     // A remembered replacement for this font applies straight away.
     const remembered = this.replacements.get(ed.info.font);
     if (remembered && !edit.fontFamily) edit.fontFamily = remembered;
     try {
-      await this.run(ed, edit);
-      this.close();
+      await this.attempt(ed, edit);
     } catch (err) {
-      const e = err as EngineError;
-      if (e.code !== 'missing_glyphs') {
-        this.close();
-        showToast(`Couldn't edit the text: ${e.message ?? err}`, 'error');
-        return;
-      }
-      const chars = e.message.replace(/^the font has no /, '');
-      const family = ed.info.closest;
-      const ok = await confirmDialog({
-        title: `${ed.info.font} has no “${chars}”`,
-        body: 'The font embedded in this PDF can’t show these characters. Use a similar bundled font for this line?',
-        confirm: `Use ${family}`,
-      });
-      if (!ok) {
-        ed.done = false;
-        ed.input.focus();
-        return;
-      }
-      this.replacements.set(ed.info.font, family);
+      showToast(`Couldn't edit the text: ${(err as EngineError).message ?? err}`, 'error');
+    }
+    this.close(ed);
+  }
+
+  /**
+   * Runs the edit, resolving the engine's refusals with the user: a font without the typed
+   * characters (offer a similar bundled font), or an edit that would reflow other lines
+   * (confirm). Returns when done or cancelled; the page is untouched unless an edit applied.
+   */
+  private async attempt(ed: Editing, edit: TextEdit): Promise<void> {
+    for (;;) {
       try {
-        await this.run(ed, { ...edit, fontFamily: family });
-      } catch (err2) {
-        showToast(`Couldn't edit the text: ${(err2 as EngineError).message ?? err2}`, 'error');
+        return await this.run(ed, edit);
+      } catch (err) {
+        const e = err as EngineError;
+        if (e.code === 'missing_glyphs' && !edit.fontFamily) {
+          const chars = e.message.replace(/^the font has no /, '');
+          const shown = [...chars].map((c) => (c === ' ' ? 'space' : c)).join(', ');
+          const family = ed.info.closest;
+          const ok = await confirmDialog({
+            title: `${ed.info.font} has no “${shown}”`,
+            body: 'The font embedded in this PDF can’t show these characters. Use a similar bundled font for this line?',
+            confirm: `Use ${family}`,
+          });
+          if (!ok) return;
+          this.replacements.set(ed.info.font, family);
+          edit = { ...edit, fontFamily: family };
+        } else if (e.code === 'layout_changed' && !edit.allowReflow) {
+          const n = Number(e.message) || 1;
+          const ok = await confirmDialog({
+            title: 'Other lines will change spacing',
+            body: `This page uses text spacing the editor can’t keep, so editing this line also changes the spacing of ${n} other line${n === 1 ? '' : 's'} on the page. You can undo it.`,
+            confirm: 'Edit anyway',
+          });
+          if (!ok) return;
+          edit = { ...edit, allowReflow: true };
+        } else throw err;
       }
-      this.close();
     }
   }
 

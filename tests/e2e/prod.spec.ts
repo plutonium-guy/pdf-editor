@@ -87,3 +87,25 @@ test('fonts cached after first use', async ({ page, context }) => {
   expect(offline).toEqual([true, true]);
   await context.setOffline(false);
 });
+
+test('text box works offline before its font was ever downloaded', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+  // this first visit fetched the engine itself (not via the worker): let it finish
+  await expect(page.locator('.engine-status')).toBeHidden({ timeout: 20_000 });
+  await context.setOffline(true);
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true', { timeout: 20_000 });
+  await page.getByRole('tab', { name: 'Annotate' }).click();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Text box', exact: true }).click();
+  const box = (await page.getByTestId('page-0').boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5);
+  await page.getByRole('textbox', { name: 'Text box' }).fill('Offline');
+  await page.getByRole('textbox', { name: 'Text box' }).press('ControlOrMeta+Enter');
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', /add text box/i);
+  await expect(page.getByTestId('toast')).toContainText('built-in');
+  await context.setOffline(false);
+});

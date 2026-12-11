@@ -21,8 +21,9 @@ pub enum CoreError {
     #[error("the font has no {0}")]
     MissingGlyphs(String),
     /// The edit would have moved other text on the page (so it wasn't made).
-    #[error("editing this text would move other text on the page")]
-    LayoutChanged,
+    /// Number of other lines that would move.
+    #[error("{0}")]
+    LayoutChanged(u32),
 }
 
 impl CoreError {
@@ -36,7 +37,7 @@ impl CoreError {
             CoreError::Invalid(_) => "invalid",
             CoreError::Pdfium(_) => "pdfium",
             CoreError::MissingGlyphs(_) => "missing_glyphs",
-            CoreError::LayoutChanged => "layout_changed",
+            CoreError::LayoutChanged(_) => "layout_changed",
         }
     }
 
