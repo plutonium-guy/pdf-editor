@@ -65,6 +65,21 @@ impl PdfDoc {
         Ok(RenderedPage { width: r.width, height: r.height, rgba: r.rgba })
     }
 
+    /// `Hit[]` — `{ page, rects: [x, y, w, h][] }` in display points.
+    pub fn search(&self, query: &str, case_sensitive: bool) -> Result<JsValue, JsError> {
+        let hits = self.doc.search(query, case_sensitive).map_err(js)?;
+        Ok(serde_wasm_bindgen::to_value(&hits)?)
+    }
+
+    /// `OutlineItem[]` — `{ title, page: number | null, children }`.
+    pub fn outline(&self) -> Result<JsValue, JsError> {
+        Ok(serde_wasm_bindgen::to_value(&self.doc.outline())?)
+    }
+
+    pub fn page_text(&self, index: u32) -> Result<String, JsError> {
+        self.doc.page_text(index).map_err(js)
+    }
+
     pub fn save(&self) -> Result<Vec<u8>, JsError> {
         self.doc.save().map_err(js)
     }

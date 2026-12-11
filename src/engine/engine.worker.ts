@@ -18,6 +18,8 @@ interface PdfDoc {
   encrypted(): boolean;
   render(index: number, scale: number): RenderedPage;
   save(): Uint8Array;
+  search(query: string, caseSensitive: boolean): unknown;
+  outline(): unknown;
   free(): void;
 }
 interface CoreModule {
@@ -72,6 +74,10 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength), width, height));
       return [bitmap, [bitmap]];
     }
+    case 'search':
+      return [requireDoc().search(req.query, req.caseSensitive), []];
+    case 'outline':
+      return [requireDoc().outline(), []];
     case 'save': {
       const bytes = requireDoc().save();
       return [bytes, [bytes.buffer]];

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import type { Engine as EngineT } from '../../src/engine/client';
 
 test('worker loads both wasm modules and opens a pdf', async ({ page }) => {
   await page.goto('/');
@@ -18,4 +19,18 @@ test('renders first page', async ({ page }) => {
   const canvas = page.getByTestId('page-0');
   await expect(canvas).toBeVisible();
   expect(await canvas.evaluate((c: HTMLCanvasElement) => c.width)).toBe(612);
+});
+
+test('engine search and outline round-trip through the worker', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const path = '/src/engine/client.ts';
+    const { Engine } = (await import(/* @vite-ignore */ path)) as { Engine: typeof EngineT };
+    const e = await Engine.create();
+    const buf = await (await fetch('/tests/fixtures/outline.pdf')).arrayBuffer();
+    await e.open(buf);
+    return { hits: await e.search('outline page', false), outline: await e.outline() };
+  });
+  expect(result.hits.map((h) => h.page)).toEqual([0, 1, 2]);
+  expect(result.outline[1].children[0]).toEqual({ title: 'Detail', page: 2, children: [] });
 });

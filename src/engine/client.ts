@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { DocInfo, Request, Response, ReadyMessage } from './protocol';
+import type { DocInfo, Hit, OutlineItem, Request, Response, ReadyMessage } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -51,6 +51,14 @@ export class Engine {
   /** scale 1.0 = 72 DPI. */
   render(index: number, scale: number): Promise<ImageBitmap> {
     return this.call<ImageBitmap>({ op: 'render', index, scale });
+  }
+
+  search(query: string, caseSensitive = false): Promise<Hit[]> {
+    return this.call<Hit[]>({ op: 'search', query, caseSensitive });
+  }
+
+  outline(): Promise<OutlineItem[]> {
+    return this.call<OutlineItem[]>({ op: 'outline' });
   }
 
   save(): Promise<Uint8Array> {

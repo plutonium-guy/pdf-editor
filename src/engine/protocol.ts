@@ -21,9 +21,23 @@ export interface DocInfo {
   encrypted: boolean;
 }
 
+/** A search match; rects are [x, y, w, h] in displayed points, top-left origin. */
+export interface Hit {
+  page: number;
+  rects: [number, number, number, number][];
+}
+
+export interface OutlineItem {
+  title: string;
+  page: number | null;
+  children: OutlineItem[];
+}
+
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'render'; index: number; scale: number }
+  | { id: number; op: 'search'; query: string; caseSensitive: boolean }
+  | { id: number; op: 'outline' }
   | { id: number; op: 'save' };
 
 export type Response =

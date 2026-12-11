@@ -23,6 +23,10 @@ impl<'a> Document<'a> {
         if bytes.len() > MAX_BYTES {
             return Err(CoreError::TooLarge);
         }
+        // PDFium reports load errors through a process-global FPDF_GetLastError(); hold a lock
+        // so concurrent opens (native, multi-threaded) can't read each other's error.
+        static LOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOAD.lock().unwrap_or_else(|p| p.into_inner());
         let doc = pdfium
             .load_pdf_from_byte_vec(bytes, password)
             .map_err(|e| CoreError::from_load(e, password.is_some()))?;
