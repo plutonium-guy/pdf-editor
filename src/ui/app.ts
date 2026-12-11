@@ -1,5 +1,5 @@
 import type { Engine } from '../engine/client';
-import type { DocInfo, EngineError } from '../engine/protocol';
+import type { DocInfo, EngineError, PageSizes } from '../engine/protocol';
 import { History } from '../edit/history';
 import { createDropzone, MAX_BYTES } from './dropzone';
 import { icon } from './icons';
@@ -13,13 +13,23 @@ export interface OpenDoc {
   info: DocInfo;
 }
 
-type Events = { docOpened: OpenDoc; docClosed: void };
+/** docChanged: same document, its pages changed (page operation or its undo). */
+type Events = { docOpened: OpenDoc; docChanged: OpenDoc; docClosed: void };
 type Listener<K extends keyof Events> = (v: Events[K]) => void;
+
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
+
+/** Elements whose own undo (typing) should get ⌘Z instead of the document history. */
+function isTextEntry(t: HTMLElement | null): boolean {
+  if (!t) return false;
+  if (t instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(t.type);
+  return !!t.closest('textarea, [contenteditable=true]');
+}
 
 export const MESSAGES = {
   tooLarge: 'This file is too large (max 200 MB).',
   corrupt: "Couldn't open this file — it isn't a valid PDF.",
-  multiple: 'Opened first file; merge comes in Pages tab.',
+  multiple: 'Opened the first file. To combine files, use Pages › Add files.',
   failed: "Couldn't open this file.",
   engineFailed: 'The PDF engine failed to load. Reload the page to try again.',
   engineCrashed: 'The PDF engine stopped unexpectedly and was restarted. Please open the file again.',
@@ -51,6 +61,8 @@ export class App {
   private openingEl: HTMLElement;
   private titleEl: HTMLElement;
   private listeners: { [K in keyof Events]?: Listener<K>[] } = {};
+  /** Adds files' pages to the open document (set by the Pages tab). */
+  addFiles: ((files: File[]) => Promise<void>) | null = null;
 
   constructor(mount: HTMLElement, private createEngine: () => Promise<Engine>) {
     this.root = document.createElement('div');
@@ -90,9 +102,10 @@ export class App {
     this.undoButton.addEventListener('click', () => void this.undo());
     this.redoButton.addEventListener('click', () => void this.redo());
     this.history.onChange(() => this.syncHistory());
+    this.history.onDrop((cmd) => cmd.dispose?.());
     this.syncHistory();
 
-    this.dropzone = createDropzone((files) => this.openFiles(files));
+    this.dropzone = createDropzone((files) => void this.openFiles(files));
     this.canvasArea.append(this.dropzone.el);
     this.root.querySelector('[data-action=open]')!.addEventListener('click', () => this.dropzone.input.click());
     window.addEventListener('keydown', (e) => {
@@ -105,7 +118,7 @@ export class App {
       }
       // Inside text fields the browser's own undo applies.
       const t = e.target as HTMLElement | null;
-      if (t?.closest('input, textarea, [contenteditable=true]')) return;
+      if (isTextEntry(t)) return;
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
         void this.undo();
@@ -161,9 +174,21 @@ export class App {
     return this.engine;
   }
 
-  private openFiles(files: File[]): void {
+  private async openFiles(files: File[]): Promise<void> {
     const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
     const first = pdfs[0] ?? files[0];
+    if (this.doc && pdfs.length > 1 && this.addFiles) {
+      const add = await confirmDialog({
+        title: `Add ${pdfs.length} files to this document?`,
+        body: 'Their pages go after the selected page, or at the end.',
+        confirm: 'Add',
+        cancel: 'Open first file',
+      });
+      if (add === null) return;
+      if (add) return this.addFiles(pdfs);
+      void this.openFile(first);
+      return;
+    }
     void this.openFile(first).then((ok) => {
       if (ok && files.length > 1) showToast(MESSAGES.multiple);
     });
@@ -277,6 +302,13 @@ export class App {
     const dirty = !!this.doc && h.dirty;
     this.root.dataset.dirty = String(dirty);
     if (this.doc) document.title = `${dirty ? '• ' : ''}${this.doc.name} — PDF Editor`;
+  }
+
+  /** The open document's pages changed (sizes = new page list); views reload. */
+  reloadDoc(sizes: PageSizes): void {
+    if (!this.doc) return;
+    this.doc.info = { ...this.doc.info, pageCount: sizes.length, pageSizes: sizes };
+    this.emit('docChanged', this.doc);
   }
 
   /** The current state matches the file the user has (after a save). */

@@ -4,6 +4,15 @@ use pdfium_render::prelude::*;
 /// Largest input accepted, checked before PDFium parses anything.
 pub const MAX_BYTES: usize = 200 * 1024 * 1024;
 
+/// Parses `bytes`, mapping load failures to password / corrupt errors.
+pub(crate) fn load<'a>(pdfium: &'a Pdfium, bytes: Vec<u8>, password: Option<&str>) -> Result<PdfDocument<'a>, CoreError> {
+    // PDFium reports load errors through a process-global FPDF_GetLastError(); hold a lock
+    // so concurrent opens (native, multi-threaded) can't read each other's error.
+    static LOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOAD.lock().unwrap_or_else(|p| p.into_inner());
+    pdfium.load_pdf_from_byte_vec(bytes, password).map_err(|e| CoreError::from_load(e, password.is_some()))
+}
+
 #[derive(Debug)]
 /// An open PDF. Page indices are zero-based; sizes are in points as displayed (after /Rotate).
 pub struct Document<'a> {
@@ -29,14 +38,12 @@ impl<'a> Document<'a> {
         if bytes.len() > MAX_BYTES {
             return Err(CoreError::TooLarge);
         }
-        // PDFium reports load errors through a process-global FPDF_GetLastError(); hold a lock
-        // so concurrent opens (native, multi-threaded) can't read each other's error.
-        static LOAD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = LOAD.lock().unwrap_or_else(|p| p.into_inner());
-        let doc = pdfium
-            .load_pdf_from_byte_vec(bytes, password)
-            .map_err(|e| CoreError::from_load(e, password.is_some()))?;
+        let doc = load(pdfium, bytes, password)?;
         Ok(Document { doc, annots: Default::default(), pdfium, password: password.map(str::to_string), garbage: false })
+    }
+
+    pub(crate) fn password(&self) -> Option<&str> {
+        self.password.as_deref()
     }
 
     pub fn page_count(&self) -> u32 {

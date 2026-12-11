@@ -74,6 +74,10 @@ pub struct AnnotData {
     pub text: Option<String>,
     #[serde(default)]
     pub font_size: Option<f32>,
+    /// Quarter turns clockwise the page was rotated after this was drawn: text, stamp and
+    /// image content is laid out in its original orientation, turned this much.
+    #[serde(default)]
+    pub rotation: u32,
     #[serde(skip)]
     pub image: Option<ImageData>,
 }
@@ -96,6 +100,7 @@ impl AnnotData {
             fill: None,
             text: None,
             font_size: None,
+            rotation: 0,
             image: None,
         }
     }
@@ -115,6 +120,20 @@ impl AnnotData {
         let pad = (self.width / 2.0).max(2.0);
         let r = union(pts.iter().map(|p| [p[0], p[1], 0.0, 0.0]));
         Some([r[0] - pad, r[1] - pad, r[2] + 2.0 * pad, r[3] + 2.0 * pad])
+    }
+
+    /// The same geometry after the page turns a quarter clockwise; `h` is the display height
+    /// before the turn. Display (x, y) → (h − y, x).
+    fn rotated_cw(&self, h: f32) -> AnnotData {
+        let mp = |p: Point| [h - p[1], p[0]];
+        let mr = |r: Rect| [h - r[1] - r[3], r[0], r[3], r[2]];
+        AnnotData {
+            rect: self.rect.map(mr),
+            rects: self.rects.iter().map(|&r| mr(r)).collect(),
+            paths: self.paths.iter().map(|p| p.iter().map(|&q| mp(q)).collect()).collect(),
+            rotation: (self.rotation + 1) % 4,
+            ..self.clone()
+        }
     }
 
     /// Padding `logical_rect` adds around paths.
@@ -173,7 +192,7 @@ pub struct AnnotInfo {
     pub author: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Slot {
     id: String,
     data: Option<AnnotData>,
@@ -181,7 +200,7 @@ struct Slot {
 }
 
 /// Engine-side annotation ids, per page, parallel to PDFium's annotation order.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct AnnotMap {
     pages: HashMap<u32, Vec<Slot>>,
     next: u64,
@@ -208,7 +227,42 @@ impl AnnotMap {
         }
     }
 
-    fn find(&self, id: &str) -> Option<(u32, usize)> {
+    /// Puts back a snapshot's map. The id counter never goes backwards, so ids handed out
+    /// after the snapshot (still referenced by redo history) are not issued again.
+    pub(crate) fn restore_from(&mut self, saved: &AnnotMap) {
+        let next = self.next.max(saved.next);
+        *self = saved.clone();
+        self.next = next;
+    }
+
+    /// Re-keys pages after pages were deleted, inserted or moved: `f(old)` is the new index,
+    /// `None` drops the page's ids.
+    pub(crate) fn remap_pages(&mut self, f: impl Fn(u32) -> Option<u32>) {
+        let old = std::mem::take(&mut self.pages);
+        self.pages = old.into_iter().filter_map(|(p, s)| f(p).map(|n| (n, s))).collect();
+    }
+
+    /// Own annotations' display geometry after `page` (display height `h` before) turns
+    /// `quarter_turns` clockwise. PDF coordinates don't change, so nothing is rebuilt.
+    pub(crate) fn rotate_page(&mut self, page: u32, quarter_turns: u32, size: (f32, f32)) {
+        let Some(slots) = self.pages.get_mut(&page) else { return };
+        for s in slots.iter_mut() {
+            let Some(mut d) = s.data.take() else { continue };
+            let (mut w, mut h) = size;
+            for _ in 0..quarter_turns % 4 {
+                d = d.rotated_cw(h);
+                std::mem::swap(&mut w, &mut h);
+            }
+            s.data = Some(d);
+        }
+    }
+
+    /// Id of the annotation at `index` on a page already loaded with `ensure_page`.
+    pub(crate) fn slot_id(&self, page: u32, index: usize) -> &str {
+        &self.pages[&page][index].id
+    }
+
+    pub(crate) fn find(&self, id: &str) -> Option<(u32, usize)> {
         self.pages
             .iter()
             .find_map(|(&p, slots)| slots.iter().position(|s| s.id == id).map(|i| (p, i)))
@@ -241,7 +295,7 @@ fn kind_of(t: PdfPageAnnotationType) -> Option<AnnotKind> {
     }
 }
 
-fn load_page<'d>(doc: &'d PdfDocument<'_>, page: u32) -> Result<PdfPage<'d>, CoreError> {
+pub(crate) fn load_page<'d>(doc: &'d PdfDocument<'_>, page: u32) -> Result<PdfPage<'d>, CoreError> {
     if page >= doc.pages().len() as u32 {
         return Err(CoreError::PageOutOfRange(page));
     }
@@ -267,6 +321,15 @@ impl Frame {
         let n = |a: (f32, f32)| (((a.0 - o.0) / 100.0).round(), ((a.1 - o.1) / 100.0).round());
         Ok(Frame { right: n(r), up: n(u) })
     }
+    /// The frame of content turned `q` quarter turns clockwise.
+    fn turned(&self, q: u32) -> Frame {
+        let mut f = Frame { right: self.right, up: self.up };
+        for _ in 0..q % 4 {
+            f = Frame { right: (-f.up.0, -f.up.1), up: f.right };
+        }
+        f
+    }
+
     /// Matrix placing an object's local (x right, y up) space at display point `at`.
     fn matrix(&self, page: &PdfPage, at: Point, sx: f32, sy: f32) -> Result<PdfMatrix, CoreError> {
         let p = to_page_point(page, at)?;
@@ -319,7 +382,8 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
     let color = parse_color(&d.color, d.opacity)?;
     let fill = d.fill.as_deref().map(|f| parse_color(f, d.opacity)).transpose()?;
     let width = PdfPoints::new(d.width.max(0.1));
-    let frame = Frame::of(page)?;
+    let q = d.rotation % 4;
+    let frame = Frame::of(page)?.turned(q);
     let logical = d.logical_rect().ok_or_else(|| CoreError::Invalid("no geometry".into()))?;
 
     // `page` is mutably borrowed by the annotation while we build; geometry is converted first.
@@ -406,8 +470,9 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
                 let inner = to_page_rect(&*page, expand(r, -1.5))?;
                 let border = PdfPagePathObject::new_rect(doc, inner, Some(color), Some(PdfPoints::new(2.5)), None)?;
                 objects.push(border.into());
-                let max_w = r[2] * 0.85;
-                let mut size = (r[3] * 0.5).max(4.0);
+                let (w0, h0) = turned_size(r, q);
+                let max_w = w0 * 0.85;
+                let mut size = (h0 * 0.5).max(4.0);
                 let mut t = PdfPageTextObject::new(doc, &label, fonts.bold, PdfPoints::new(size))?;
                 let tw = text_width(&t)?;
                 if tw > max_w {
@@ -416,7 +481,7 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
                 }
                 let tw = text_width(&t)?;
                 t.set_fill_color(color)?;
-                let at = [r[0] + (r[2] - tw) / 2.0, r[1] + r[3] / 2.0 + size * 0.35];
+                let at = place(r, q, (w0 - tw) / 2.0, h0 / 2.0 + size * 0.35);
                 t.apply_matrix(frame.matrix(&*page, at, 1.0, 1.0)?)?;
                 objects.push(t.into());
             } else {
@@ -427,7 +492,7 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
                     }
                     let mut t = PdfPageTextObject::new(doc, line, fonts.regular, PdfPoints::new(size))?;
                     t.set_fill_color(color)?;
-                    let at = [r[0] + 2.0, r[1] + 2.0 + size * (i as f32 * 1.2 + 0.9)];
+                    let at = place(r, q, 2.0, 2.0 + size * (i as f32 * 1.2 + 0.9));
                     t.apply_matrix(frame.matrix(&*page, at, 1.0, 1.0)?)?;
                     objects.push(t.into());
                 }
@@ -447,7 +512,8 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
                 .ok_or_else(|| CoreError::Invalid("bad image".into()))?;
             let mut o = PdfPageImageObject::new(doc, &image::DynamicImage::ImageRgba8(buf))?;
             // Unit square → display rect, upright: origin at the display bottom-left corner.
-            o.apply_matrix(frame.matrix(&*page, [r[0], r[1] + r[3]], r[2], r[3])?)?;
+            let (w0, h0) = turned_size(r, q);
+            o.apply_matrix(frame.matrix(&*page, place(r, q, 0.0, h0), w0, h0)?)?;
             let mut a = page.annotations_mut().create_stamp_annotation()?;
             a.set_bounds(to_page_rect(&*page, r)?)?;
             finish!(a);
@@ -456,6 +522,22 @@ fn build(doc: &PdfDocument, page: &mut PdfPage, d: &AnnotData, fonts: &Fonts) ->
         AnnotKind::Other => unreachable!("validated"),
     }
     Ok(())
+}
+
+/// Display point of `(lx, ly)` (from the top-left, y down) in the box `r` as it was before
+/// `q` clockwise quarter turns; the box's unturned size is `turned_size(r, q)`.
+fn place(r: Rect, q: u32, lx: f32, ly: f32) -> Point {
+    let [x, y, w, h] = r;
+    match q % 4 {
+        0 => [x + lx, y + ly],
+        1 => [x + w - ly, y + lx],
+        2 => [x + w - lx, y + h - ly],
+        _ => [x + ly, y + h - lx],
+    }
+}
+
+fn turned_size(r: Rect, q: u32) -> (f32, f32) {
+    if q % 2 == 1 { (r[3], r[2]) } else { (r[2], r[3]) }
 }
 
 fn text_width(t: &PdfPageTextObject) -> Result<f32, CoreError> {
@@ -489,7 +571,7 @@ impl Document<'_> {
         Fonts { regular: f.helvetica(), bold: f.helvetica_bold() }
     }
 
-    fn ensure_page(&mut self, page: u32) -> Result<(), CoreError> {
+    pub(crate) fn ensure_page(&mut self, page: u32) -> Result<(), CoreError> {
         if self.annots.pages.contains_key(&page) {
             return Ok(());
         }

@@ -88,6 +88,34 @@ async function save(d, name) {
   await save(d, 'annotated.pdf');
 }
 
+// form.pdf: one page with text, multiline text, checkbox, radio group (S/M/L), dropdown, list
+{
+  const [d, font] = await doc();
+  const p = d.addPage(LETTER);
+  const form = d.getForm();
+  const label = (t, y) => p.drawText(t, { x: 72, y: y + 6, size: 12, font });
+  label('Name', 700);
+  form.createTextField('name').addToPage(p, { x: 160, y: 700, width: 200, height: 22, font });
+  label('Notes', 600);
+  const notes = form.createTextField('notes');
+  notes.enableMultiline();
+  notes.addToPage(p, { x: 160, y: 600, width: 300, height: 70, font });
+  label('Agree', 560);
+  form.createCheckBox('agree').addToPage(p, { x: 160, y: 560, width: 18, height: 18 });
+  label('Size', 520);
+  const size = form.createRadioGroup('size');
+  ['S', 'M', 'L'].forEach((v, i) => size.addOptionToPage(v, p, { x: 160 + i * 40, y: 520, width: 18, height: 18 }));
+  label('Color', 470);
+  const color = form.createDropdown('color');
+  color.addOptions(['Red', 'Green', 'Blue']);
+  color.addToPage(p, { x: 160, y: 470, width: 120, height: 22, font });
+  label('Fruit', 400);
+  const fruit = form.createOptionList('fruit');
+  fruit.addOptions(['Apple', 'Pear']);
+  fruit.addToPage(p, { x: 160, y: 380, width: 120, height: 40, font });
+  await save(d, 'form.pdf');
+}
+
 // corrupt.pdf: truncated three-pages.pdf
 writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
 console.log('wrote corrupt.pdf');

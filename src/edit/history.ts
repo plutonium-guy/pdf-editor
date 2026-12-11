@@ -6,6 +6,18 @@ export interface Command {
   ids?: string[];
   do(): Promise<void>;
   undo(): Promise<void>;
+  /** Releases resources once the command has left history for good (see `onDrop`). */
+  dispose?(): void;
+}
+
+/** Thrown by a command whose undo / redo state was discarded (e.g. an evicted snapshot). */
+export interface ExpiredError {
+  expired: true;
+  message: string;
+}
+
+function isExpired(e: unknown): e is ExpiredError {
+  return typeof e === 'object' && e !== null && (e as ExpiredError).expired === true;
 }
 
 interface Entry {
@@ -22,6 +34,7 @@ export class History {
   private clean = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private listeners: (() => void)[] = [];
+  private dropListeners: ((cmd: Command) => void)[] = [];
   private limit: number;
 
   constructor(opts: { limit?: number } = {}) {
@@ -53,8 +66,13 @@ export class History {
     return this.enqueue(async () => {
       await cmd.do();
       this.done.push({ cmd, serial: ++this.serial });
+      this.dropped(this.undone.reverse());
       this.undone = [];
-      while (this.done.length > this.limit) this.base = this.done.shift()!.serial;
+      while (this.done.length > this.limit) {
+        const e = this.done.shift()!;
+        this.base = e.serial;
+        this.dropped([e]);
+      }
       this.emit();
     });
   }
@@ -66,7 +84,13 @@ export class History {
       try {
         await e.cmd.undo();
       } catch (err) {
-        this.done.push(e);
+        if (isExpired(err)) {
+          // Can't go back past this point any more: forget it and everything older.
+          this.dropped([...this.done, e]);
+          this.done = [];
+          this.base = e.serial;
+          this.emit();
+        } else this.done.push(e);
         throw err;
       }
       this.undone.push(e);
@@ -82,7 +106,11 @@ export class History {
       try {
         await e.cmd.do();
       } catch (err) {
-        this.undone.push(e);
+        if (isExpired(err)) {
+          this.dropped([e, ...this.undone.reverse()]);
+          this.undone = [];
+          this.emit();
+        } else this.undone.push(e);
         throw err;
       }
       this.done.push(e);
@@ -114,12 +142,14 @@ export class History {
     if (!ids.length) return;
     const gone = new Set(ids);
     const keep = (e: Entry) => !e.cmd.ids?.some((id) => gone.has(id));
+    this.dropped([...this.done, ...this.undone].filter((e) => !keep(e)));
     this.done = this.done.filter(keep);
     this.undone = this.undone.filter(keep);
     this.emit();
   }
 
   clear(): void {
+    this.dropped([...this.done, ...this.undone]);
     this.done = [];
     this.undone = [];
     this.base = this.clean = ++this.serial;
@@ -128,6 +158,16 @@ export class History {
 
   onChange(cb: () => void): void {
     this.listeners.push(cb);
+  }
+
+  /** Called for every command that leaves history for good (evicted by the limit, a
+   * discarded redo branch, `dropIds`, `clear`) so it can release resources (snapshots). */
+  onDrop(cb: (cmd: Command) => void): void {
+    this.dropListeners.push(cb);
+  }
+
+  private dropped(entries: Entry[]): void {
+    for (const e of entries) this.dropListeners.forEach((l) => l(e.cmd));
   }
 
   private emit(): void {

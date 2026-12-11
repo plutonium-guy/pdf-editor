@@ -4,7 +4,9 @@
 mod annot;
 mod document;
 mod error;
+mod forms;
 mod geom;
+mod pages;
 mod redact;
 mod text;
 mod text_select;
@@ -12,6 +14,8 @@ mod text_select;
 pub use annot::{AnnotData, AnnotInfo, AnnotKind, ImageData, Point, Rect};
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
+pub use forms::{FieldInfo, FieldKind};
+pub use pages::Snapshot;
 pub use redact::REDACT_DPI;
 pub use text::{Hit, OutlineItem, SearchResult};
 

@@ -1,6 +1,9 @@
 import type { App } from './app';
 import { showToast } from './toast';
 
+/** Session-wide save options (the Forms tab's "Flatten when saving"). */
+export const saveSettings = { flatten: false };
+
 /** Downloads the current document as "{same name}.pdf". */
 export async function saveDocument(app: App): Promise<void> {
   const doc = app.doc;
@@ -11,10 +14,11 @@ export async function saveDocument(app: App): Promise<void> {
   const active = document.activeElement as HTMLElement | null;
   if (active && app.root.contains(active) && active.matches('textarea, input[type=text]')) active.blur();
   let bytes: Uint8Array;
+  const flatten = saveSettings.flatten && doc.info.hasForm;
   try {
     const engine = await app.getEngine();
     bytes = await app.history.run(async () => {
-      const saved = await engine.save();
+      const saved = await engine.save({ flatten });
       // Deleted foreign annotations are gone from the file now; their undo entries can't apply.
       app.history.dropIds(saved.purged);
       app.markSaved();
@@ -24,8 +28,13 @@ export async function saveDocument(app: App): Promise<void> {
     showToast(`Couldn't save: ${(e as { message?: string }).message ?? e}`, 'error');
     return;
   }
-  const name = /\.pdf$/i.test(doc.name) ? doc.name : `${doc.name}.pdf`;
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  downloadBytes(bytes, /\.pdf$/i.test(doc.name) ? doc.name : `${doc.name}.pdf`);
+  if (flatten) showToast('Saved with form fields flattened');
+}
+
+/** Triggers a browser download of `bytes`. */
+export function downloadBytes(bytes: Uint8Array, name: string, type = 'application/pdf'): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -33,6 +42,11 @@ export async function saveDocument(app: App): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** File name without the .pdf extension. */
+export function baseName(name: string): string {
+  return name.replace(/\.pdf$/i, '');
 }
 
 export function setupSave(app: App): void {

@@ -1,0 +1,59 @@
+/** Undo for structural changes (page operations, merges): whole-document snapshots. */
+import type { Engine } from '../engine/client';
+import type { PageSizes } from '../engine/protocol';
+import type { History } from './history';
+
+export interface StructuralHost {
+  history: History;
+  getEngine(): Promise<Engine>;
+  /** The document's pages changed: reload everything that shows them. */
+  reloadDoc(sizes: PageSizes): void;
+}
+
+/**
+ * Runs `op` as one undoable step: snapshots before and after, so undo / redo restore a whole
+ * document state (annotation ids stay valid). A failing op restores "before" and is not
+ * recorded. The snapshots are freed when the entry leaves history (`Command.dispose`).
+ */
+export async function runStructural(host: StructuralHost, label: string, op: (e: Engine) => Promise<void>): Promise<void> {
+  const e = await host.getEngine();
+  let before = 0;
+  /** Taken lazily on the first undo: until then the document is in the "after" state. */
+  let after = 0;
+  let applied = false;
+  const restore = async (id: number) => {
+    try {
+      host.reloadDoc(await e.restore(id));
+    } catch (err) {
+      if ((err as { message?: string }).message === 'snapshot expired') {
+        throw { expired: true, message: 'older page changes were discarded to save memory' };
+      }
+      throw err;
+    }
+  };
+  await host.history.push({
+    label,
+    async do() {
+      if (applied) return restore(after);
+      before = await e.snapshot();
+      try {
+        await op(e);
+      } catch (err) {
+        host.reloadDoc(await e.restore(before));
+        void e.dropSnapshot(before);
+        throw err;
+      }
+      applied = true;
+      host.reloadDoc(await e.pageSizes());
+    },
+    async undo() {
+      if (!after) after = await e.snapshot();
+      await restore(before);
+    },
+    dispose() {
+      if (!applied) return;
+      void e.dropSnapshot(before);
+      if (after) void e.dropSnapshot(after);
+    },
+  });
+}

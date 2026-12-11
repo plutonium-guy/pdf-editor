@@ -1,7 +1,8 @@
 //! wasm-bindgen surface used by the engine worker. Errors are thrown as `JsError` with
 //! message `"{code}: {text}"`; the worker splits off the code.
 
-use crate::{AnnotData, CoreError, Document, ImageData};
+use crate::{AnnotData, CoreError, Document, ImageData, Snapshot};
+use std::collections::HashMap;
 use serde::Serialize;
 use pdfium_render::prelude::*;
 use std::sync::OnceLock;
@@ -47,12 +48,14 @@ impl RenderedPage {
 #[wasm_bindgen]
 pub struct PdfDoc {
     doc: Document<'static>,
+    /// Snapshot id maps; the bytes live in the worker (JS heap), not in WASM memory.
+    snapshots: HashMap<u32, Snapshot>,
 }
 
 #[wasm_bindgen]
 impl PdfDoc {
     pub fn open(bytes: Vec<u8>, password: Option<String>) -> Result<PdfDoc, JsError> {
-        Ok(PdfDoc { doc: Document::open(pdfium(), bytes, password.as_deref()).map_err(js)? })
+        Ok(PdfDoc { doc: Document::open(pdfium(), bytes, password.as_deref()).map_err(js)?, snapshots: HashMap::new() })
     }
 
     pub fn page_count(&self) -> u32 {
@@ -162,5 +165,74 @@ impl PdfDoc {
 
     pub fn save(&self) -> Result<Vec<u8>, JsError> {
         self.doc.save().map_err(js)
+    }
+
+    pub fn save_flattened(&self) -> Result<Vec<u8>, JsError> {
+        self.doc.flattened_copy().map_err(js)
+    }
+
+    // --- forms ---
+
+    pub fn has_form(&self) -> bool {
+        self.doc.has_form()
+    }
+
+    pub fn form_fields(&mut self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.form_fields(page).map_err(js)?)
+    }
+
+    pub fn form_set_text(&mut self, id: &str, value: &str) -> Result<(), JsError> {
+        self.doc.form_set_text(id, value).map_err(js)
+    }
+
+    pub fn form_set_checked(&mut self, id: &str, on: bool) -> Result<(), JsError> {
+        self.doc.form_set_checked(id, on).map_err(js)
+    }
+
+    pub fn form_set_choice(&mut self, id: &str, value: &str) -> Result<(), JsError> {
+        self.doc.form_set_choice(id, value).map_err(js)
+    }
+
+    // --- pages ---
+
+    pub fn delete_pages(&mut self, pages: Vec<u32>) -> Result<(), JsError> {
+        self.doc.delete_pages(&pages).map_err(js)
+    }
+
+    pub fn rotate_pages(&mut self, pages: Vec<u32>, quarter_turns: i32) -> Result<(), JsError> {
+        self.doc.rotate_pages(&pages, quarter_turns).map_err(js)
+    }
+
+    pub fn insert_blank(&mut self, at: u32, width: f32, height: f32) -> Result<(), JsError> {
+        self.doc.insert_blank(at, (width, height)).map_err(js)
+    }
+
+    pub fn move_pages(&mut self, order: Vec<u32>) -> Result<(), JsError> {
+        self.doc.move_pages(&order).map_err(js)
+    }
+
+    pub fn import_pages(&mut self, bytes: Vec<u8>, password: Option<String>, at: u32) -> Result<u32, JsError> {
+        self.doc.import_pages(bytes, password.as_deref(), at).map_err(js)
+    }
+
+    pub fn extract_pages(&self, pages: Vec<u32>) -> Result<Vec<u8>, JsError> {
+        self.doc.extract_pages(&pages).map_err(js)
+    }
+
+    /// Stores the id map under `id` and returns the document bytes for the worker to keep.
+    pub fn snapshot(&mut self, id: u32) -> Result<Vec<u8>, JsError> {
+        let mut s = self.doc.snapshot().map_err(js)?;
+        let bytes = std::mem::take(&mut s.bytes);
+        self.snapshots.insert(id, s);
+        Ok(bytes)
+    }
+
+    pub fn restore(&mut self, id: u32, bytes: Vec<u8>) -> Result<(), JsError> {
+        let s = self.snapshots.get(&id).ok_or_else(|| js(CoreError::Invalid("snapshot expired".into())))?;
+        self.doc.restore_bytes(bytes, s).map_err(js)
+    }
+
+    pub fn drop_snapshot(&mut self, id: u32) {
+        self.snapshots.remove(&id);
     }
 }

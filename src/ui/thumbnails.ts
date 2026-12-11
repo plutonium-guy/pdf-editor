@@ -2,85 +2,60 @@ import { RenderScheduler } from '../engine/scheduler';
 
 const THUMB_W = 120;
 const THUMB_H = 156;
-/** CSS px per point so the page fits a THUMB_W × THUMB_H box. */
-const fit = (w: number, h: number) => Math.min(THUMB_W / w, THUMB_H / h);
-const LRU_MAX = 100;
+/** CSS px per point so a w × h page fits a box. */
+export const fitIn = (boxW: number, boxH: number) => (w: number, h: number) => Math.min(boxW / w, boxH / h);
+const fit = fitIn(THUMB_W, THUMB_H);
 
 /**
- * Left-panel page thumbnails. Rendered lazily as they scroll into view; at most LRU_MAX
- * thumbnail bitmaps are kept.
+ * Renders page canvases lazily as they scroll into view, keeping at most `max` bitmaps
+ * (least recently shown are released). Used by the thumbnail panel and the Pages grid.
  */
-export class Thumbnails {
-  readonly el: HTMLElement;
-  private items: HTMLButtonElement[] = [];
+export class LazyThumbs {
   private canvases: HTMLCanvasElement[] = [];
+  private items: HTMLElement[] = [];
   private sizes: [number, number][] = [];
   private lru = new Map<number, true>();
   private scheduler: RenderScheduler;
   private observer: IntersectionObserver;
-  private current = -1;
 
-  constructor(render: (i: number, s: number) => Promise<ImageBitmap>, private onPick: (page: number) => void) {
+  constructor(
+    render: (i: number, s: number) => Promise<ImageBitmap>,
+    private opts: { max: number; fit: (w: number, h: number) => number; root?: Element | null; margin?: string },
+  ) {
     this.scheduler = new RenderScheduler(render);
-    this.el = document.createElement('div');
-    this.el.className = 'thumbs';
     this.observer = new IntersectionObserver((entries) => this.onIntersect(entries), {
-      root: null,
-      rootMargin: '300px 0px',
+      root: opts.root ?? null,
+      rootMargin: opts.margin ?? '300px 0px',
     });
   }
 
-  load(sizes: [number, number][]): void {
+  /** Sizes a canvas for page size (w, h). */
+  styleCanvas(c: HTMLCanvasElement, [w, h]: [number, number]): void {
+    c.width = 0;
+    c.height = 0;
+    const k = this.opts.fit(w, h);
+    c.style.width = `${Math.round(w * k)}px`;
+    c.style.height = `${Math.round(h * k)}px`;
+  }
+
+  /** Starts watching `items` (one per page, each holding `canvases[i]`). */
+  attach(items: HTMLElement[], canvases: HTMLCanvasElement[], sizes: [number, number][]): void {
     this.clear();
+    this.items = items;
+    this.canvases = canvases;
     this.sizes = sizes;
-    const frag = document.createDocumentFragment();
-    sizes.forEach(([w, h], i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'thumb';
-      b.setAttribute('aria-label', `Page ${i + 1}`);
-      b.dataset.page = String(i);
-      const c = document.createElement('canvas');
-      c.width = 0;
-      c.height = 0;
-      c.style.width = `${Math.round(w * fit(w, h))}px`;
-      c.style.height = `${Math.round(h * fit(w, h))}px`;
-      const n = document.createElement('span');
-      n.textContent = String(i + 1);
-      b.append(c, n);
-      b.addEventListener('click', () => this.onPick(i));
-      frag.append(b);
-      this.items.push(b);
-      this.canvases.push(c);
-      this.observer.observe(b);
-    });
-    this.el.append(frag);
-    this.setCurrent(0);
+    for (const it of items) this.observer.observe(it);
   }
 
   clear(): void {
     this.observer.disconnect();
     this.scheduler.cancelAllExcept(new Set());
-    this.el.replaceChildren();
     this.items = [];
     this.canvases = [];
     this.lru.clear();
-    this.current = -1;
   }
 
-  setCurrent(page: number): void {
-    if (page === this.current) return;
-    this.items[this.current]?.removeAttribute('aria-current');
-    this.current = page;
-    const it = this.items[page];
-    if (!it) return;
-    it.setAttribute('aria-current', 'page');
-    const box = it.getBoundingClientRect();
-    const panel = this.el.parentElement?.getBoundingClientRect();
-    if (panel && (box.top < panel.top || box.bottom > panel.bottom)) it.scrollIntoView({ block: 'nearest' });
-  }
-
-  /** Drops cached thumbnails so they re-render (after an edit). */
+  /** Drops cached bitmaps so they re-render (after an edit). */
   invalidate(pages?: number[]): void {
     for (const i of pages ?? [...this.lru.keys()]) this.release(i);
     for (const b of this.items) {
@@ -102,26 +77,90 @@ export class Thumbnails {
   private onIntersect(entries: IntersectionObserverEntry[]): void {
     for (const e of entries) {
       if (!e.isIntersecting) continue;
-      const i = Number((e.target as HTMLElement).dataset.page);
+      const i = this.items.indexOf(e.target as HTMLElement);
+      if (i < 0) continue;
       if (this.lru.has(i)) {
         this.lru.delete(i);
         this.lru.set(i, true);
         continue;
       }
       const [w, h] = this.sizes[i];
-      const scale = fit(w, h) * (window.devicePixelRatio || 1);
+      const scale = this.opts.fit(w, h) * (window.devicePixelRatio || 1);
+      const canvas = this.canvases[i];
       void this.scheduler.request(i, scale, i).then((bmp) => {
         if (!bmp) return;
-        const c = this.canvases[i];
-        if (!c?.isConnected) return bmp.close();
-        c.width = bmp.width;
-        c.height = bmp.height;
-        c.getContext('2d')!.drawImage(bmp, 0, 0);
+        if (!canvas.isConnected || this.canvases[i] !== canvas) return bmp.close();
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+        canvas.getContext('2d')!.drawImage(bmp, 0, 0);
         bmp.close();
-        c.dataset.rendered = 'true';
+        canvas.dataset.rendered = 'true';
         this.lru.set(i, true);
-        while (this.lru.size > LRU_MAX) this.release(this.lru.keys().next().value!);
+        while (this.lru.size > this.opts.max) this.release(this.lru.keys().next().value!);
       });
     }
+  }
+}
+
+/** Left-panel page thumbnails (lazy, at most 100 bitmaps kept). */
+export class Thumbnails {
+  readonly el: HTMLElement;
+  private items: HTMLButtonElement[] = [];
+  private lazy: LazyThumbs;
+  private current = -1;
+
+  constructor(render: (i: number, s: number) => Promise<ImageBitmap>, private onPick: (page: number) => void) {
+    this.el = document.createElement('div');
+    this.el.className = 'thumbs';
+    this.lazy = new LazyThumbs(render, { max: 100, fit });
+  }
+
+  load(sizes: [number, number][]): void {
+    this.clear();
+    const frag = document.createDocumentFragment();
+    const canvases: HTMLCanvasElement[] = [];
+    sizes.forEach((size, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'thumb';
+      b.setAttribute('aria-label', `Page ${i + 1}`);
+      b.dataset.page = String(i);
+      const c = document.createElement('canvas');
+      this.lazy.styleCanvas(c, size);
+      const n = document.createElement('span');
+      n.textContent = String(i + 1);
+      b.append(c, n);
+      b.addEventListener('click', () => this.onPick(i));
+      frag.append(b);
+      this.items.push(b);
+      canvases.push(c);
+    });
+    this.el.append(frag);
+    this.lazy.attach(this.items, canvases, sizes);
+    this.setCurrent(0);
+  }
+
+  clear(): void {
+    this.lazy.clear();
+    this.el.replaceChildren();
+    this.items = [];
+    this.current = -1;
+  }
+
+  setCurrent(page: number): void {
+    if (page === this.current) return;
+    this.items[this.current]?.removeAttribute('aria-current');
+    this.current = page;
+    const it = this.items[page];
+    if (!it) return;
+    it.setAttribute('aria-current', 'page');
+    const box = it.getBoundingClientRect();
+    const panel = this.el.parentElement?.getBoundingClientRect();
+    if (panel && (box.top < panel.top || box.bottom > panel.bottom)) it.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Drops cached thumbnails so they re-render (after an edit). */
+  invalidate(pages?: number[]): void {
+    this.lazy.invalidate(pages);
   }
 }
