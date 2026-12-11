@@ -39,11 +39,10 @@ impl Document<'_> {
             .render_annotations(false)
             .render_form_data(false)
             .set_clear_color(PdfColor::WHITE);
-        let mut image = PdfPageImageObject::new(&self.doc)?;
-        {
+        let mut image = {
             let bitmap = page.render_with_config(&cfg)?;
-            image.set_bitmap(&bitmap)?;
-        }
+            PdfPageImageObject::new(&self.doc, &bitmap.as_image()?)?
+        };
 
         // 4. Remove every page object and any remaining annotation.
         while !page.objects().is_empty() {

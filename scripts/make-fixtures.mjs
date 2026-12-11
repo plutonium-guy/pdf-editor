@@ -71,6 +71,23 @@ async function save(d, name) {
   await save(d, 'outline.pdf');
 }
 
+// annotated.pdf: three-pages.pdf whose page 1 has a foreign Square (red, author Alice) and a Text note
+{
+  const d = await PDFDocument.load(readFileSync(join(out, 'three-pages.pdf')));
+  const ctx = d.context;
+  const page = d.getPage(0);
+  const square = ctx.register(ctx.obj({
+    Type: 'Annot', Subtype: 'Square', Rect: [100, 500, 300, 600], C: [1, 0, 0],
+    BS: { W: 2 }, T: PDFString.of('Alice'), Contents: PDFString.of('Check this'), F: 4,
+  }));
+  const note = ctx.register(ctx.obj({
+    Type: 'Annot', Subtype: 'Text', Rect: [400, 700, 420, 720], C: [1, 0.8, 0],
+    Contents: PDFString.of('A note'), Name: 'Comment', F: 4,
+  }));
+  page.node.set(PDFName.of('Annots'), ctx.obj([square, note]));
+  await save(d, 'annotated.pdf');
+}
+
 // corrupt.pdf: truncated three-pages.pdf
 writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
 console.log('wrote corrupt.pdf');

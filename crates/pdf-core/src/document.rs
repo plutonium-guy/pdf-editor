@@ -8,6 +8,7 @@ pub const MAX_BYTES: usize = 200 * 1024 * 1024;
 /// An open PDF. Page indices are zero-based; sizes are in points as displayed (after /Rotate).
 pub struct Document<'a> {
     pub(crate) doc: PdfDocument<'a>,
+    pub(crate) annots: crate::annot::AnnotMap,
 }
 
 /// RGBA8 pixels, row-major, opaque.
@@ -30,7 +31,7 @@ impl<'a> Document<'a> {
         let doc = pdfium
             .load_pdf_from_byte_vec(bytes, password)
             .map_err(|e| CoreError::from_load(e, password.is_some()))?;
-        Ok(Document { doc })
+        Ok(Document { doc, annots: Default::default() })
     }
 
     pub fn page_count(&self) -> u32 {
