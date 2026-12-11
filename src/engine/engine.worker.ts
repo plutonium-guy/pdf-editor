@@ -35,6 +35,7 @@ interface PdfDoc {
   save_flattened(): Uint8Array;
   font_load(key: string, bytes: Uint8Array): void;
   export_bytes(): Uint8Array;
+  detect_fields(page: number): unknown;
   replace_bytes(bytes: Uint8Array, reset: Uint32Array): boolean;
   display_to_pdf(page: number, rect: Float32Array): Float32Array;
   text_objects(page: number): unknown;
@@ -237,6 +238,8 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
       return [null, []];
+    case 'detectFields':
+      return [requireDoc(req.docId).detect_fields(req.page), []];
     case 'exportBytes': {
       const bytes = requireDoc(req.docId).export_bytes();
       return [bytes, [bytes.buffer]];

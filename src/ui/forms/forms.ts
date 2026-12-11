@@ -23,6 +23,7 @@ export class FormsTab {
 
   /** Set by main.ts: starts creating a field of a type. */
   onAddField: (type: FieldType) => void = () => {};
+  onDetect: () => void = () => {};
   private menu: HTMLElement | null = null;
   private editor: FieldEditor | null = null;
 
@@ -119,13 +120,24 @@ export class FormsTab {
     this.menu = null;
   }
 
+  private detectButton(): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool with-label';
+    b.innerHTML = `${icon('search')}<span>Detect fields</span>`;
+    b.setAttribute('aria-label', 'Detect fields');
+    b.title = 'Find blanks, boxes and checkboxes and turn them into fields';
+    b.addEventListener('click', () => this.onDetect());
+    return b;
+  }
+
   private setTools(): void {
     const hasForm = !!this.app.doc?.info.hasForm;
     if (!hasForm) {
       const msg = document.createElement('span');
       msg.className = 'muted small toolbar-note';
       msg.textContent = this.app.doc ? 'This PDF has no form fields' : '';
-      this.app.ribbon.setTools('forms', this.app.doc ? [{ id: 'add-field', el: this.addFieldButton() }, 'separator', { id: 'no-fields', el: msg }] : [{ id: 'no-fields', el: msg }]);
+      this.app.ribbon.setTools('forms', this.app.doc ? [{ id: 'add-field', el: this.addFieldButton() }, { id: 'detect', el: this.detectButton() }, 'separator', { id: 'no-fields', el: msg }] : [{ id: 'no-fields', el: msg }]);
       return;
     }
     const hl = document.createElement('button');
@@ -174,7 +186,7 @@ export class FormsTab {
         ['Custom…', () => void ed?.tabOrder('custom')],
       ]),
     );
-    this.app.ribbon.setTools('forms', [{ id: 'add-field', el: this.addFieldButton() }, { id: 'edit-fields', el: editBtn }, { id: 'tab-order', el: tabBtn }, 'separator', { id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
+    this.app.ribbon.setTools('forms', [{ id: 'add-field', el: this.addFieldButton() }, { id: 'detect', el: this.detectButton() }, { id: 'edit-fields', el: editBtn }, { id: 'tab-order', el: tabBtn }, 'separator', { id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
   }
 
   private async clearForm(): Promise<void> {

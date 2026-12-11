@@ -163,6 +163,11 @@ export interface ImageObjInfo {
   rect: Rect;
 }
 
+export interface FieldCandidate {
+  kind: 'text' | 'checkbox';
+  rect: Rect;
+}
+
 export type LinkTarget = { kind: 'uri'; value: string } | { kind: 'page'; value: number } | { kind: 'other'; value: string };
 
 export interface LinkInfo {
@@ -196,6 +201,7 @@ export type Request =
   | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
+  | { id: number; op: 'detectFields'; docId: number; page: number }
   | { id: number; op: 'replaceBytes'; docId: number; bytes: ArrayBuffer; reset: number[] }
   | { id: number; op: 'displayToPdf'; docId: number; page: number; rect: Rect }
   | { id: number; op: 'textObjects'; docId: number; page: number }

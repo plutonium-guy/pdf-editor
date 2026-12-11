@@ -3,6 +3,8 @@
  * box to edit or delete it.
  */
 import type { LinkStore } from '../../edit/links';
+import type { ObjectEdits, PdfLib } from '../../edit/objects';
+import type { PDFArray, PDFDict, PDFDocument } from 'pdf-lib';
 import type { Point, Rect } from '../../engine/protocol';
 import type { Viewer } from '../viewer';
 import type { AnnotateTools } from './tools';
@@ -21,6 +23,7 @@ export class LinkLayer {
     private tools: AnnotateTools,
     private store: () => LinkStore | null,
     private active: () => boolean,
+    private objects: ObjectEdits,
   ) {
     const el = viewer.el;
     el.addEventListener('pointerdown', (e) => this.down(e));
@@ -63,10 +66,14 @@ export class LinkLayer {
     const s = this.store();
     const l = s?.find(id);
     if (!s || !l) return;
-    const r = await openLinkDialog({ target: l.target, editing: true });
+    const r = await openLinkDialog({ target: l.target, editing: true, pageCount: this.viewer.pageCount });
     try {
       if (r === 'delete') await s.remove(id);
-      else if (r) await s.update(id, r.target);
+      else if (r && r.target.kind === 'page') {
+        const to = r.target.value;
+        const at = await this.objects.pdfRect(l.page, l.rect);
+        await this.objects.run('Change link', (pdf, lib) => setPageTarget(pdf, lib, l.page, at, to));
+      } else if (r) await s.update(id, r.target);
     } catch (e) {
       showToast(`Couldn't change the link: ${(e as { message?: string }).message ?? e}`, 'error');
     }
@@ -99,15 +106,52 @@ export class LinkLayer {
     this.drag = null;
     const r = box(d.start, d.cur);
     if (r[2] < MIN || r[3] < MIN) return d.el.remove();
-    const res = await openLinkDialog({ editing: false });
+    const res = await openLinkDialog({ editing: false, pageCount: this.viewer.pageCount });
     d.el.remove();
     if (!res || res === 'delete') return;
     try {
-      await this.store()?.create(d.page, r, res.target);
+      if (res.target.kind === 'page') {
+        const to = res.target.value;
+        const at = await this.objects.pdfRect(d.page, r);
+        await this.objects.run('Add link', (pdf, lib) => addPageLink(pdf, lib, d.page, at, to));
+      } else await this.store()?.create(d.page, r, res.target);
     } catch (e) {
       showToast(`Couldn't add the link: ${(e as { message?: string }).message ?? e}`, 'error');
     }
   }
+}
+
+type UserRect = { x: number; y: number; width: number; height: number };
+
+/** A link annotation going to page `to` (zero-based), fitted to the window, no border. */
+export function addPageLink(pdf: PDFDocument, lib: PdfLib, page: number, at: UserRect, to: number): void {
+  const p = pdf.getPage(page);
+  const ref = pdf.context.register(
+    pdf.context.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: [at.x, at.y, at.x + at.width, at.y + at.height],
+      Border: [0, 0, 0],
+      F: 4,
+      Dest: [pdf.getPage(to).ref, lib.PDFName.of('Fit')],
+    }),
+  );
+  p.node.addAnnot(ref);
+}
+
+/** Points the link at `at` on `page` to page `to` instead of whatever it did before. */
+export function setPageTarget(pdf: PDFDocument, lib: PdfLib, page: number, at: UserRect, to: number): void {
+  const annots = pdf.getPage(page).node.Annots();
+  for (const ref of annots?.asArray() ?? []) {
+    const d = pdf.context.lookup(ref) as PDFDict | undefined;
+    if (!d || String(d.get(lib.PDFName.of('Subtype'))) !== '/Link') continue;
+    const r = (d.lookup(lib.PDFName.of('Rect')) as PDFArray).asRectangle();
+    if (Math.abs(r.x - at.x) > 2 || Math.abs(r.y - at.y) > 2) continue;
+    d.delete(lib.PDFName.of('A'));
+    d.set(lib.PDFName.of('Dest'), pdf.context.obj([pdf.getPage(to).ref, lib.PDFName.of('Fit')]));
+    return;
+  }
+  throw new Error('link not found');
 }
 
 const box = (a: Point, b: Point): Rect => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];

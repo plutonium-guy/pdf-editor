@@ -247,6 +247,10 @@ impl PdfDoc {
         Ok(self.doc.display_to_pdf(page, r).map_err(js)?.to_vec())
     }
 
+    pub fn detect_fields(&self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.detect_fields(page).map_err(js)?)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

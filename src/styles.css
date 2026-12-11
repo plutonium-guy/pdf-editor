@@ -489,3 +489,7 @@ select.form-list { padding: 0; }
 .taborder-list { margin: 8px 0; padding-left: 24px; max-height: 320px; overflow: auto; }
 .taborder-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
 .taborder-list li span { flex: 1; }
+.detect-box { position: absolute; z-index: 4; box-sizing: border-box; border: 1.5px dashed #30a46c; background: rgba(48, 164, 108, 0.12); border-radius: 2px; cursor: pointer; }
+.detect-box.off { border-color: var(--border-2); background: transparent; }
+.detect-box input { position: absolute; top: -9px; right: -9px; margin: 0; width: 16px; height: 16px; accent-color: #30a46c; }
+.detect-bar { position: absolute; z-index: 6; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--border-2); border-radius: 10px; box-shadow: var(--shadow); }

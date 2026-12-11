@@ -12,6 +12,7 @@ import { ImageTools } from './ui/annotate/images';
 import { ObjectEdits } from './edit/objects';
 import { FieldCreator } from './ui/forms/create';
 import { FieldEditor } from './ui/forms/edit';
+import { FieldDetector } from './ui/forms/detect';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -105,6 +106,8 @@ const formsTab = new FormsTab(app, viewer, () => forms);
 const objectEdits = new ObjectEdits(app);
 const fieldCreator = new FieldCreator(app, viewer, objectEdits);
 formsTab.onAddField = (t) => fieldCreator.start(t);
+const fieldDetector = new FieldDetector(app, viewer, objectEdits);
+formsTab.onDetect = () => void fieldDetector.run();
 formsTab.attachEditor(new FieldEditor(app, viewer, () => forms, objectEdits));
 
 const pagesTab = new PagesTab(app, viewer, render);
@@ -113,7 +116,7 @@ new ImageTools(app, viewer, () => store, annotTools, selection);
 // Existing content (text objects): edited in place from the Annotate tab's "Edit text" tool.
 let content: ContentStore | null = null;
 let links: LinkStore | null = null;
-const linkLayer = new LinkLayer(viewer, annotTools, () => links, () => app.ribbon.activeTab === 'annotate');
+const linkLayer = new LinkLayer(viewer, annotTools, () => links, () => app.ribbon.activeTab === 'annotate', objectEdits);
 app.ribbon.onChange(() => void linkLayer.draw());
 new EditTextLayer(viewer, annotTools, () => app.engineNow, () => content, fontLibrary, () => app.ribbon.activeTab === 'annotate');
 
