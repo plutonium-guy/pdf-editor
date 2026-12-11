@@ -197,6 +197,31 @@ impl PdfDoc {
         self.doc.text_restore(&u).map_err(js)
     }
 
+    // --- links ---
+
+    pub fn links(&mut self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.links(page).map_err(js)?)
+    }
+
+    pub fn link_create(&mut self, page: u32, rect: Vec<f32>, target: JsValue) -> Result<String, JsError> {
+        let t: crate::LinkTarget = serde_wasm_bindgen::from_value(target).map_err(|e| js(CoreError::Invalid(format!("bad target: {e}"))))?;
+        let r = <[f32; 4]>::try_from(rect.as_slice()).map_err(|_| js(CoreError::Invalid("bad rect".into())))?;
+        self.doc.link_create(page, r, &t).map_err(js)
+    }
+
+    pub fn link_update(&mut self, id: &str, target: JsValue) -> Result<(), JsError> {
+        let t: crate::LinkTarget = serde_wasm_bindgen::from_value(target).map_err(|e| js(CoreError::Invalid(format!("bad target: {e}"))))?;
+        self.doc.link_update(id, &t).map_err(js)
+    }
+
+    pub fn link_delete(&mut self, id: &str) -> Result<(), JsError> {
+        self.doc.link_delete(id).map_err(js)
+    }
+
+    pub fn link_restore(&mut self, id: &str) -> Result<(), JsError> {
+        self.doc.link_restore(id).map_err(js)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

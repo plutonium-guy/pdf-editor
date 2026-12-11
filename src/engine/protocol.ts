@@ -154,6 +154,15 @@ export interface ReplaceResult {
   undos: TextEditUndo[];
 }
 
+export type LinkTarget = { kind: 'uri'; value: string } | { kind: 'page'; value: number } | { kind: 'other'; value: string };
+
+export interface LinkInfo {
+  id: string;
+  page: number;
+  rect: Rect;
+  target: LinkTarget;
+}
+
 /** Opaque undo record from `textEdit`. */
 export type TextEditUndo = { readonly __textEditUndo: unique symbol } & Record<string, unknown>;
 
@@ -182,6 +191,11 @@ export type Request =
   | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
   | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }
   | { id: number; op: 'textRestore'; docId: number; undo: TextEditUndo }
+  | { id: number; op: 'links'; docId: number; page: number }
+  | { id: number; op: 'linkCreate'; docId: number; page: number; rect: Rect; target: LinkTarget }
+  | { id: number; op: 'linkUpdate'; docId: number; linkId: string; target: LinkTarget }
+  | { id: number; op: 'linkDelete'; docId: number; linkId: string }
+  | { id: number; op: 'linkRestore'; docId: number; linkId: string }
   | { id: number; op: 'replaceText'; docId: number; query: string; replacement: string; caseSensitive: boolean; page?: number; at?: Point }
   | { id: number; op: 'fontLoad'; docId: number; key: string; bytes: ArrayBuffer }
   | { id: number; op: 'redactRasterize'; docId: number; page: number; rects: Rect[] }

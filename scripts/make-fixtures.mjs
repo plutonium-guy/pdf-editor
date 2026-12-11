@@ -178,6 +178,21 @@ async function save(d, name) {
   await save(d, 'scan.pdf');
 }
 
+// links.pdf: 2 pages; page 1 has a web link and a link to page 2
+{
+  const [d, font] = await doc();
+  const p1 = d.addPage(LETTER);
+  const p2 = d.addPage(LETTER);
+  p1.drawText('Visit example.com', { x: 72, y: 700, size: 18, font });
+  p1.drawText('Go to page 2', { x: 72, y: 650, size: 18, font });
+  p2.drawText('Second page', { x: 72, y: 700, size: 18, font });
+  const ctx = d.context;
+  const uri = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 695, 240, 718], Border: [0, 0, 0], A: { S: 'URI', URI: PDFString.of('https://example.com/') } }));
+  const go = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 645, 200, 668], Border: [0, 0, 0], Dest: [p2.ref, PDFName.of('Fit')] }));
+  p1.node.set(PDFName.of('Annots'), ctx.obj([uri, go]));
+  await save(d, 'links.pdf');
+}
+
 // corrupt.pdf: truncated three-pages.pdf
 writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
 console.log('wrote corrupt.pdf');

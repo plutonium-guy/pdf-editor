@@ -454,3 +454,13 @@ select.form-list { padding: 0; }
 .searchbar .replace-row[hidden] { display: none; }
 .searchbar .replace-row input { flex: 1; }
 .btn.sm { padding: 3px 10px; font-size: 12px; }
+
+/* ---------- Links ---------- */
+.link-box { position: absolute; z-index: 3; padding: 0; margin: 0; cursor: pointer; background: rgba(61, 99, 255, 0.10); border: 1.5px solid var(--accent); border-radius: 3px; }
+.link-box:hover, .link-box:focus-visible { background: rgba(61, 99, 255, 0.22); outline: none; }
+.link-preview { position: absolute; z-index: 3; pointer-events: none; border: 1.5px dashed var(--accent); background: rgba(61, 99, 255, 0.08); }
+.viewer[data-draw-tool=link] .page-slot { cursor: crosshair; }
+.link-kinds { display: flex; gap: 12px; margin: 4px 0 8px; }
+.link-kinds label { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.dialog-actions .spacer { flex: 1; }
+.btn.danger-text { color: var(--danger); }

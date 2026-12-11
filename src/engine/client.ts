@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { ReplaceResult, TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -210,6 +210,28 @@ export class Engine {
   /** Replaces inside text objects: everywhere, on `page`, or in the object under `at`. */
   replaceText(query: string, replacement: string, caseSensitive: boolean, page?: number, at?: Point): Promise<ReplaceResult> {
     return this.doc<ReplaceResult>({ op: 'replaceText', query, replacement, caseSensitive, page, at });
+  }
+
+  links(page: number): Promise<LinkInfo[]> {
+    return this.doc<LinkInfo[]>({ op: 'links', page });
+  }
+
+  /** URI targets only for now (page targets reject `invalid`). Resolves with the link id. */
+  linkCreate(page: number, rect: Rect, target: LinkTarget): Promise<string> {
+    return this.doc<string>({ op: 'linkCreate', page, rect, target });
+  }
+
+  linkUpdate(id: string, target: LinkTarget): Promise<void> {
+    return this.doc<void>({ op: 'linkUpdate', linkId: id, target });
+  }
+
+  /** Hidden until the next save removes it; `linkRestore` brings it back. */
+  linkDelete(id: string): Promise<void> {
+    return this.doc<void>({ op: 'linkDelete', linkId: id });
+  }
+
+  linkRestore(id: string): Promise<void> {
+    return this.doc<void>({ op: 'linkRestore', linkId: id });
   }
 
   textRestore(undo: TextEditUndo): Promise<void> {

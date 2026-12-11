@@ -38,6 +38,11 @@ interface PdfDoc {
   text_object_at(page: number, x: number, y: number): unknown;
   text_edit(page: number, index: number, edit: unknown): unknown;
   text_restore(undo: unknown): void;
+  links(page: number): unknown;
+  link_create(page: number, rect: Float32Array, target: unknown): string;
+  link_update(id: string, target: unknown): void;
+  link_delete(id: string): void;
+  link_restore(id: string): void;
   replace_text(query: string, replacement: string, caseSensitive: boolean, page: number | undefined, at: Float32Array | undefined): unknown;
   redact_rasterize(page: number, rects: Float32Array): void;
   form_fields(page: number): unknown;
@@ -210,6 +215,19 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [requireDoc(req.docId).text_edit(req.page, req.index, req.edit), []];
     case 'replaceText':
       return [requireDoc(req.docId).replace_text(req.query, req.replacement, req.caseSensitive, req.page, req.at ? new Float32Array(req.at) : undefined), []];
+    case 'links':
+      return [requireDoc(req.docId).links(req.page), []];
+    case 'linkCreate':
+      return [requireDoc(req.docId).link_create(req.page, new Float32Array(req.rect), req.target), []];
+    case 'linkUpdate':
+      requireDoc(req.docId).link_update(req.linkId, req.target);
+      return [null, []];
+    case 'linkDelete':
+      requireDoc(req.docId).link_delete(req.linkId);
+      return [null, []];
+    case 'linkRestore':
+      requireDoc(req.docId).link_restore(req.linkId);
+      return [null, []];
     case 'textRestore':
       requireDoc(req.docId).text_restore(req.undo);
       return [null, []];

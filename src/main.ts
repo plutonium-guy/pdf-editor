@@ -5,6 +5,8 @@ import { FormStore } from './edit/forms';
 import { FontLibrary } from './edit/fonts';
 import { ContentStore } from './edit/content';
 import { EditTextLayer } from './ui/annotate/edit-text';
+import { LinkStore } from './edit/links';
+import { LinkLayer } from './ui/annotate/links';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -81,6 +83,9 @@ const pagesTab = new PagesTab(app, viewer, render);
 
 // Existing content (text objects): edited in place from the Annotate tab's "Edit text" tool.
 let content: ContentStore | null = null;
+let links: LinkStore | null = null;
+const linkLayer = new LinkLayer(viewer, annotTools, () => links, () => app.ribbon.activeTab === 'annotate');
+app.ribbon.onChange(() => void linkLayer.draw());
 new EditTextLayer(viewer, annotTools, () => app.engineNow, () => content, fontLibrary, () => app.ribbon.activeTab === 'annotate');
 
 // Redaction: marks per open document; nothing touches the PDF until "Apply redactions".
@@ -223,6 +228,8 @@ app.on('docOpened', async (doc) => {
     thumbs.invalidate(pages);
     pagesTab.invalidate(pages);
   });
+  links = new LinkStore(engine, app);
+  links.onChange(() => void linkLayer.draw());
   forms = new FormStore(engine, app, (pages) => {
     viewer.refresh(pages);
     thumbs.invalidate(pages);
@@ -264,6 +271,7 @@ app.on('docChanged', async (doc) => {
   viewer.goTo(Math.min(keep, doc.info.pageCount - 1));
   store?.invalidateAll();
   forms?.invalidateAll();
+  links?.invalidateAll();
   pagesTab.reload();
   // Marks are tied to page positions; other page changes would misplace them.
   if (redactions?.count && !redactReload && app.lastReloadChangedPages) {
@@ -279,6 +287,7 @@ app.on('docChanged', async (doc) => {
 app.on('docClosed', () => {
   store = null;
   content = null;
+  links = null;
   forms = null;
   formsTab.reset();
   pagesTab.reload();

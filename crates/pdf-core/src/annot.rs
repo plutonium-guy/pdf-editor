@@ -266,6 +266,17 @@ impl AnnotMap {
         }
     }
 
+    /// Records an annotation appended by another module (e.g. a link); returns its new id.
+    pub(crate) fn push_slot(&mut self, page: u32) -> String {
+        let id = self.fresh_id();
+        self.pages.entry(page).or_default().push(Slot { id: id.clone(), data: None, deleted: false });
+        id
+    }
+
+    pub(crate) fn is_deleted(&self, page: u32, index: usize) -> bool {
+        self.pages.get(&page).and_then(|s| s.get(index)).is_some_and(|s| s.deleted)
+    }
+
     /// Id of the annotation at `index` on a page already loaded with `ensure_page`.
     pub(crate) fn slot_id(&self, page: u32, index: usize) -> &str {
         &self.pages[&page][index].id
