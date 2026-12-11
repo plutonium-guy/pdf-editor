@@ -1,5 +1,8 @@
 import './styles.css';
 import { Engine } from './engine/client';
+import { AnnotStore } from './edit/annotations';
+import { AnnotationLayer } from './ui/annotate/layer';
+import { AnnotateTools } from './ui/annotate/tools';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
 import { setupSave } from './ui/save';
@@ -26,7 +29,19 @@ search.onResults = (hits) => side.setVisible('results', hits.length > 0);
 setupViewTools(app, viewer, { onSearch: () => search.open() });
 setupSave(app);
 
+// Annotations: one store per open document; every change re-renders the pages it touched.
+let store: AnnotStore | null = null;
+const annotTools = new AnnotateTools(app.ribbon);
+const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
+const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, editing);
+app.ribbon.onChange(() => layer.syncCursor());
+
 app.on('docOpened', async (doc) => {
+  const engine = app.engineNow!;
+  store = new AnnotStore(engine, app.history, (pages) => {
+    viewer.refresh(pages);
+    thumbs.invalidate(pages);
+  });
   search.reset();
   viewer.load(doc.info.pageSizes);
   thumbs.load(doc.info.pageSizes);
@@ -37,6 +52,7 @@ app.on('docOpened', async (doc) => {
   side.setVisible('outline', outline.length > 0);
 });
 app.on('docClosed', () => {
+  store = null;
   search.reset();
   viewer.clear();
   thumbs.clear();
