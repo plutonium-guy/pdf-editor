@@ -52,6 +52,12 @@ export class AnnotStore {
     return this.find(id)?.page;
   }
 
+  /** Lists every page (cached after the first call), in page order. */
+  async listAll(pageCount: number): Promise<AnnotInfo[]> {
+    const pages = await Promise.all(Array.from({ length: pageCount }, (_, i) => this.list(i)));
+    return pages.flat();
+  }
+
   /** Every cached annotation (pages listed so far). */
   all(): AnnotInfo[] {
     return [...this.pages.keys()].sort((a, b) => a - b).flatMap((p) => this.pages.get(p)!);

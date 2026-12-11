@@ -3,6 +3,8 @@ import { Engine } from './engine/client';
 import { AnnotStore } from './edit/annotations';
 import { AnnotationLayer } from './ui/annotate/layer';
 import { AnnotateTools } from './ui/annotate/tools';
+import { PropertiesPanel } from './ui/annotate/properties';
+import { Selection, SelectionLayer } from './ui/annotate/selection';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
 import { setupSave } from './ui/save';
@@ -34,7 +36,23 @@ let store: AnnotStore | null = null;
 const annotTools = new AnnotateTools(app.ribbon);
 const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
 const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, editing);
-app.ribbon.onChange(() => layer.syncCursor());
+const selection = new Selection();
+const selectionLayer = new SelectionLayer(viewer, () => store, annotTools, selection, editing);
+const properties = new PropertiesPanel(app.rightPanel, () => store, selection, () => app.doc?.info.pageCount ?? 0, (id, page) => {
+  if (!editing()) app.ribbon.select('annotate');
+  annotTools.setTool('select');
+  viewer.goTo(page);
+  selection.select(id);
+});
+app.ribbon.onChange(() => {
+  layer.syncCursor();
+  if (!editing()) selection.select(null);
+});
+layer.onCreated = (id, _page, tool) => {
+  if (tool !== 'note') return;
+  selection.select(id);
+  properties.focusComment();
+};
 
 app.on('docOpened', async (doc) => {
   const engine = app.engineNow!;
@@ -42,6 +60,12 @@ app.on('docOpened', async (doc) => {
     viewer.refresh(pages);
     thumbs.invalidate(pages);
   });
+  store.onChange(() => {
+    selectionLayer.draw();
+    void properties.render();
+  });
+  selection.select(null);
+  void properties.render();
   search.reset();
   viewer.load(doc.info.pageSizes);
   thumbs.load(doc.info.pageSizes);
@@ -53,6 +77,8 @@ app.on('docOpened', async (doc) => {
 });
 app.on('docClosed', () => {
   store = null;
+  selection.select(null);
+  void properties.render();
   search.reset();
   viewer.clear();
   thumbs.clear();

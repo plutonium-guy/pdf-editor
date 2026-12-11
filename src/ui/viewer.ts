@@ -326,7 +326,7 @@ export class Viewer {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (e.target !== this.el) return;
+    if (e.target !== this.el || e.defaultPrevented) return;
     const next = () => this.goTo(this.current + (this.layout === 'two-up' ? 2 : 1));
     const prev = () => this.goTo(this.current - (this.layout === 'two-up' ? 2 : 1));
     const single = this.layout === 'single';
