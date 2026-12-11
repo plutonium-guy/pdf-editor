@@ -4,10 +4,12 @@
 mod document;
 mod error;
 mod geom;
+mod redact;
 mod text;
 
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
+pub use redact::REDACT_DPI;
 pub use text::{Hit, OutlineItem};
 
 #[cfg(target_arch = "wasm32")]

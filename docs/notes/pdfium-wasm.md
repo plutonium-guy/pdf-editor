@@ -24,3 +24,11 @@
 | pdf_core_bg.wasm | 334 KB | 98 KB | 77 KB |
 | pdf_core.js | 24 KB | 5.6 KB | 4.9 KB |
 Engine total gzip ≈ 2.67 MB → ~330 KB left in the 3 MB budget for UI code.
+
+## Rasterize redaction (crates/pdf-core/src/redact.rs)
+1. `PdfPage::flatten()` (PDFium built-in; crate feature `flatten` must stay OFF — that variant is unimplemented) and reload the page.
+2. Add black filled rect paths (`create_path_object_rect`) for each area (display rect → page rect via `geom::to_page_rect`), `regenerate_content()`.
+3. Temporarily `set_rotation(None)`, render at 200 DPI without annotations/forms.
+4. Copy the bitmap into a new `PdfPageImageObject` (`set_bitmap`) before mutating the page (bitmap borrows the page).
+5. Remove all page objects and annotations; scale image to page size, translate to crop/media box origin, add it; restore rotation; regenerate.
+- Saved size for a Letter page at 200 DPI (mostly white): well under 3 MB (test `redacted_page_stays_under_size_cap`).

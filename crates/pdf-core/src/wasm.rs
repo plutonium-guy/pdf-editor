@@ -80,6 +80,12 @@ impl PdfDoc {
         self.doc.page_text(index).map_err(js)
     }
 
+    /// `rects` is flat `[x, y, w, h, ...]` in display points.
+    pub fn redact_rasterize(&mut self, index: u32, rects: Vec<f32>) -> Result<(), JsError> {
+        let rects: Vec<[f32; 4]> = rects.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+        self.doc.redact_rasterize(index, &rects).map_err(js)
+    }
+
     pub fn save(&self) -> Result<Vec<u8>, JsError> {
         self.doc.save().map_err(js)
     }
