@@ -9,6 +9,7 @@ import { EDITABLE, type FormStore } from '../../edit/forms';
 import type { FieldInfo } from '../../engine/protocol';
 import { icon } from '../icons';
 import { saveSettings } from '../save';
+import { FIELD_LABEL, type FieldType } from './field-dialog';
 import { showToast } from '../toast';
 
 /** Pages either side of the current one that get controls. */
@@ -18,6 +19,10 @@ export class FormsTab {
   private highlight = true;
   private built = new Map<number, HTMLElement>();
   private gen = 0;
+
+  /** Set by main.ts: starts creating a field of a type. */
+  onAddField: (type: FieldType) => void = () => {};
+  private menu: HTMLElement | null = null;
 
   constructor(
     private app: App,
@@ -49,13 +54,63 @@ export class FormsTab {
     this.sync();
   }
 
+  private addFieldButton(): HTMLElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tool with-label';
+    b.innerHTML = `${icon('plus')}<span>Add field</span>`;
+    b.setAttribute('aria-label', 'Add field');
+    b.setAttribute('aria-haspopup', 'menu');
+    b.addEventListener('click', () => this.toggleMenu(b));
+    return b;
+  }
+
+  private toggleMenu(anchor: HTMLElement): void {
+    if (this.menu) return this.closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Field types');
+    for (const [type, label] of Object.entries(FIELD_LABEL) as [FieldType, string][]) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'menu-item';
+      item.setAttribute('role', 'menuitem');
+      item.textContent = label;
+      item.addEventListener('click', () => {
+        this.closeMenu();
+        this.onAddField(type);
+      });
+      menu.append(item);
+    }
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeMenu();
+    });
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = `${r.left}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    document.body.append(menu);
+    this.menu = menu;
+    (menu.firstElementChild as HTMLElement).focus();
+    const outside = (e: PointerEvent) => {
+      if (this.menu && !this.menu.contains(e.target as Node) && e.target !== anchor) this.closeMenu();
+      else if (this.menu) window.addEventListener('pointerdown', outside, { once: true });
+    };
+    setTimeout(() => window.addEventListener('pointerdown', outside, { once: true }));
+  }
+
+  private closeMenu(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+
   private setTools(): void {
     const hasForm = !!this.app.doc?.info.hasForm;
     if (!hasForm) {
       const msg = document.createElement('span');
       msg.className = 'muted small toolbar-note';
       msg.textContent = this.app.doc ? 'This PDF has no form fields' : '';
-      this.app.ribbon.setTools('forms', [{ id: 'no-fields', el: msg }]);
+      this.app.ribbon.setTools('forms', this.app.doc ? [{ id: 'add-field', el: this.addFieldButton() }, 'separator', { id: 'no-fields', el: msg }] : [{ id: 'no-fields', el: msg }]);
       return;
     }
     const hl = document.createElement('button');
@@ -83,7 +138,7 @@ export class FormsTab {
     box.setAttribute('aria-label', 'Flatten when saving');
     flat.title = 'Saved file gets fields and annotations as plain page content';
     box.addEventListener('change', () => (saveSettings.flatten = box.checked));
-    this.app.ribbon.setTools('forms', [{ id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
+    this.app.ribbon.setTools('forms', [{ id: 'add-field', el: this.addFieldButton() }, 'separator', { id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
   }
 
   private async clearForm(): Promise<void> {

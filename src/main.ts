@@ -9,6 +9,8 @@ import { EditTextLayer } from './ui/annotate/edit-text';
 import { LinkStore } from './edit/links';
 import { LinkLayer } from './ui/annotate/links';
 import { ImageTools } from './ui/annotate/images';
+import { ObjectEdits } from './edit/objects';
+import { FieldCreator } from './ui/forms/create';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -99,6 +101,9 @@ app.ribbon.onChange(() => {
 // Forms: one store per open document; controls only while the Forms tab is active.
 let forms: FormStore | null = null;
 const formsTab = new FormsTab(app, viewer, () => forms);
+const objectEdits = new ObjectEdits(app);
+const fieldCreator = new FieldCreator(app, viewer, objectEdits);
+formsTab.onAddField = (t) => fieldCreator.start(t);
 
 const pagesTab = new PagesTab(app, viewer, render);
 new ImageTools(app, viewer, () => store, annotTools, selection);
