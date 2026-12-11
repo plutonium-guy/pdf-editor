@@ -128,12 +128,15 @@ export class FieldEditor {
   private async locate(pdf: PDFDocument, f: FieldInfo): Promise<{ field: PDFField; widget: PDFWidgetAnnotation; page: PDFPage }> {
     const field = pdf.getForm().getField(f.name);
     const target = await this.objects.pdfRect(f.page, f.rect);
-    const widgets = field.acroField.getWidgets();
-    const widget = widgets.find((w) => {
+    // Only widgets listed on this page (a field can have look-alike widgets on other pages).
+    const page = pdf.getPage(f.page);
+    const onPage = new Set((page.node.Annots()?.asArray() ?? []).map((r) => pdf.context.lookup(r)));
+    const widget = field.acroField.getWidgets().find((w) => {
       const r = w.getRectangle();
-      return Math.abs(r.x - target.x) < 2 && Math.abs(r.y - target.y) < 2 && Math.abs(r.width - target.width) < 2 && Math.abs(r.height - target.height) < 2;
-    }) ?? widgets[0];
-    return { field, widget, page: pdf.getPage(f.page) };
+      return onPage.has(w.dict) && Math.abs(r.x - target.x) < 2 && Math.abs(r.y - target.y) < 2 && Math.abs(r.width - target.width) < 2 && Math.abs(r.height - target.height) < 2;
+    });
+    if (!widget) throw new Error('the field’s box wasn’t found on this page');
+    return { field, widget, page };
   }
 
   private async setRect(f: FieldInfo, rect: Rect): Promise<void> {
@@ -169,7 +172,18 @@ export class FieldEditor {
     if (!type) return showToast('This kind of field can’t be edited here.');
     const initial = specOf(lib, field, type, f);
     const others = new Set(pdf.getForm().getFields().map((x) => x.getName()).filter((n) => n !== f.name));
-    const spec = await openFieldDialog(type, f.name, async (s) => (others.has(s.name) ? `A field named “${s.name}” already exists.` : null), initial);
+    const parent = f.name.includes('.') ? f.name.slice(0, f.name.lastIndexOf('.') + 1) : '';
+    const spec = await openFieldDialog(
+      type,
+      f.name,
+      async (s) => {
+        if (others.has(s.name)) return `A field named “${s.name}” already exists.`;
+        // Dotted names are a hierarchy: only the last part belongs to this field.
+        if (!s.name.startsWith(parent) || s.name.slice(parent.length).includes('.')) return `Only the last part of the name can be changed (it must start with “${parent}”).`;
+        return null;
+      },
+      initial,
+    );
     if (!spec) return;
     await this.run(`Edit field “${f.name}”`, async (doc, l) => {
       const fld = doc.getForm().getField(f.name);
@@ -269,15 +283,17 @@ function specOf(lib: PdfLib, f: PDFField, type: FieldType, info: FieldInfo): Fie
 }
 
 function applySpec(lib: PdfLib, f: PDFField, s: FieldSpec): void {
-  if (s.name !== f.getName()) f.acroField.setPartialName(s.name);
+  if (s.name !== f.getName()) f.acroField.setPartialName(s.name.slice(s.name.lastIndexOf('.') + 1));
   const flag = (on: boolean | undefined, yes: () => void, no: () => void) => (on ? yes() : no());
   flag(s.required, () => f.enableRequired(), () => f.disableRequired());
   flag(s.readOnly, () => f.enableReadOnly(), () => f.disableReadOnly());
   if (f instanceof lib.PDFTextField) {
-    if (s.maxLength) f.setMaxLength(s.maxLength);
-    else f.removeMaxLength();
-    flag(s.comb, () => f.enableCombing(), () => f.disableCombing());
+    // New value first: a shorter maximum length is checked against the current text.
+    f.removeMaxLength();
+    f.disableCombing();
     f.setText(s.value ?? '');
+    if (s.maxLength) f.setMaxLength(s.maxLength);
+    if (s.comb) f.enableCombing();
   } else if (f instanceof lib.PDFDropdown) {
     f.setOptions(s.options ?? []);
   } else if (f instanceof lib.PDFOptionList) {

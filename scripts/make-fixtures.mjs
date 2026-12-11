@@ -231,6 +231,19 @@ console.log('wrote photo.png');
   await save(d, 'blank-form.pdf');
 }
 
+// multi-widget.pdf: one field ("Date") with a widget at the same spot on both pages
+{
+  const [d, font] = await doc();
+  const p1 = d.addPage(LETTER);
+  const p2 = d.addPage(LETTER);
+  p1.drawText('Page one', { x: 72, y: 740, size: 14, font });
+  p2.drawText('Page two', { x: 72, y: 740, size: 14, font });
+  const f = d.getForm().createTextField('Date');
+  f.addToPage(p1, { x: 72, y: 680, width: 150, height: 22, font });
+  f.addToPage(p2, { x: 72, y: 680, width: 150, height: 22, font });
+  await save(d, 'multi-widget.pdf');
+}
+
 // corrupt.pdf: truncated three-pages.pdf
 writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
 console.log('wrote corrupt.pdf');

@@ -37,7 +37,11 @@ export class ObjectEdits {
         const src = await e.exportBytes();
         const pdf = await lib.PDFDocument.load(src, { updateMetadata: false });
         await fn(pdf, lib, e);
-        const out = await pdf.save();
+        // Field appearances are drawn by the reader (PDFium included) from NeedAppearances:
+        // pdf-lib's own appearance writer only knows Western characters.
+        const acro = pdf.catalog.lookupMaybe(lib.PDFName.of('AcroForm'), lib.PDFDict);
+        if (acro) acro.set(lib.PDFName.of('NeedAppearances'), lib.PDFBool.True);
+        const out = await pdf.save({ updateFieldAppearances: false });
         const r = await e.replaceBytes(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer, opts.resetPages ?? []);
         if (this.app.doc) this.app.doc.info.hasForm = r.hasForm;
       },

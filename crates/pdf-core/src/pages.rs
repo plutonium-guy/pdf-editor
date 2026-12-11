@@ -78,11 +78,20 @@ impl Document<'_> {
             return Err(CoreError::TooLarge);
         }
         let doc = load(self.pdfium, bytes, self.password())?;
+        let cached: Vec<u32> = self.annots.cached_pages();
+        let old: std::collections::HashMap<u32, Vec<String>> =
+            cached.iter().filter_map(|&p| crate::annot::annot_sigs(&self.doc, p).map(|s| (p, s))).collect();
         self.doc = doc;
         self.fonts.reset_tokens();
-        let pages = self.doc.pages();
-        let n = pages.len() as u32;
-        self.annots.reconcile(|p| if p < n && !reset.contains(&p) { pages.get(p as PdfPageIndex).ok().map(|pg| pg.annotations().len() as usize) } else { None });
+        let _ = reset; // reorders are followed by signature, so nothing needs forgetting
+        let n = self.doc.pages().len() as u32;
+        let doc = &self.doc;
+        self.annots.realign(|p| {
+            if p >= n {
+                return None;
+            }
+            Some((old.get(&p)?.clone(), crate::annot::annot_sigs(doc, p)?))
+        });
         self.garbage = true;
         Ok(())
     }

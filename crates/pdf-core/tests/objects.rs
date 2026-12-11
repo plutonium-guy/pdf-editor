@@ -66,12 +66,32 @@ fn display_to_pdf_matches_page_space() {
 }
 
 #[test]
-fn replace_bytes_reset_forgets_reordered_pages() {
+fn ids_follow_their_annotations_by_type_and_position() {
     let mut d = open("annotated.pdf");
     let before: Vec<String> = d.annot_list(0).unwrap().into_iter().map(|a| a.id).collect();
     let b = d.export_bytes().unwrap();
     d.replace_bytes_reset(b, &[0]).unwrap();
     let after: Vec<String> = d.annot_list(0).unwrap().into_iter().map(|a| a.id).collect();
-    assert_eq!(after.len(), before.len());
-    assert!(after.iter().all(|id| !before.contains(id)), "fresh ids after a reorder");
+    assert_eq!(after, before, "same annotations, same ids");
+}
+
+#[test]
+fn replace_bytes_after_a_removal_keeps_pending_deletes_and_own_annotations() {
+    let mut d = open("annotated.pdf");
+    let list = d.annot_list(0).unwrap();
+    let check = list.iter().find(|a| a.contents.as_deref() == Some("Check this")).unwrap().id.clone();
+    let note = list.iter().find(|a| a.contents.as_deref() == Some("A note")).unwrap().id.clone();
+    d.annot_delete(&check).unwrap(); // pending: hidden until save
+    let own = d.annot_create(0, &red([300.0, 300.0, 50.0, 50.0]), None).unwrap();
+    // "another tool" removes the note for real
+    let mut other = open_bytes(d.export_bytes().unwrap());
+    let n = other.annot_list(0).unwrap().into_iter().find(|a| a.contents.as_deref() == Some("A note")).unwrap().id;
+    other.annot_delete(&n).unwrap();
+    other.purge_hidden().unwrap();
+    d.replace_bytes(other.save().unwrap()).unwrap();
+    let after = d.annot_list(0).unwrap();
+    assert!(after.iter().all(|a| a.id != note), "the removed note is gone");
+    let mine = after.iter().find(|a| a.id == own).expect("own annotation keeps its id");
+    assert!(mine.own, "and stays restylable");
+    assert_eq!(d.purge_hidden().unwrap(), vec![check.clone()], "the pending delete still purges at save");
 }

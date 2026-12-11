@@ -135,23 +135,24 @@ export function addField(pdf: PDFDocument, lib: PdfLib, page: PDFPage, s: FieldS
       if (s.type === 'multiline') f.enableMultiline();
       if (s.maxLength) f.setMaxLength(s.maxLength);
       if (s.comb) f.enableCombing();
-      if (s.value) f.setText(s.value);
       f.addToPage(page, look);
+      // After placing: setting text only marks it for the reader to draw (any script).
+      if (s.value) f.setText(s.value);
       common(f);
       break;
     }
     case 'dropdown': {
       const f = form.createDropdown(s.name);
-      f.addOptions(s.options ?? []);
       f.addToPage(page, look);
+      f.addOptions(s.options ?? []);
       common(f);
       break;
     }
     case 'list': {
       const f = form.createOptionList(s.name);
-      f.addOptions(s.options ?? []);
       if (s.multiselect) f.enableMultiselect();
       f.addToPage(page, look);
+      f.addOptions(s.options ?? []);
       common(f);
       break;
     }
@@ -179,11 +180,11 @@ export function addField(pdf: PDFDocument, lib: PdfLib, page: PDFPage, s: FieldS
           Type: 'Annot',
           Subtype: 'Widget',
           FT: 'Sig',
-          T: lib.PDFString.of(s.name),
+          T: lib.PDFHexString.fromText(s.name),
           Rect: [x, y, x + width, y + height],
           F: 4,
           P: page.ref,
-          MK: { BC: [0.55, 0.58, 0.65], R: page.getRotation().angle },
+          MK: { BC: [0.55, 0.58, 0.65], R: angle },
         }),
       );
       page.node.addAnnot(ref);
@@ -191,7 +192,6 @@ export function addField(pdf: PDFDocument, lib: PdfLib, page: PDFPage, s: FieldS
       break;
     }
   }
-  form.updateFieldAppearances();
 }
 
 /**

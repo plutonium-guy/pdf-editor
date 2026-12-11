@@ -73,6 +73,11 @@ export class LinkLayer {
         const to = r.target.value;
         const at = await this.objects.pdfRect(l.page, l.rect);
         await this.objects.run('Change link', (pdf, lib) => setPageTarget(pdf, lib, l.page, at, to));
+      } else if (r && l.target.kind === 'page') {
+        // A page link holds a /Dest PDFium can't remove: rewrite it as a web link with pdf-lib.
+        const uri = r.target.kind === 'uri' ? r.target.value : '';
+        const at = await this.objects.pdfRect(l.page, l.rect);
+        await this.objects.run('Change link', (pdf, lib) => setUriTarget(pdf, lib, l.page, at, uri));
       } else if (r) await s.update(id, r.target);
     } catch (e) {
       showToast(`Couldn't change the link: ${(e as { message?: string }).message ?? e}`, 'error');
@@ -149,6 +154,20 @@ export function setPageTarget(pdf: PDFDocument, lib: PdfLib, page: number, at: U
     if (Math.abs(r.x - at.x) > 2 || Math.abs(r.y - at.y) > 2) continue;
     d.delete(lib.PDFName.of('A'));
     d.set(lib.PDFName.of('Dest'), pdf.context.obj([pdf.getPage(to).ref, lib.PDFName.of('Fit')]));
+    return;
+  }
+  throw new Error('link not found');
+}
+
+/** Points the link at `at` on `page` to a URI (removing any page destination). */
+export function setUriTarget(pdf: PDFDocument, lib: PdfLib, page: number, at: UserRect, uri: string): void {
+  for (const ref of pdf.getPage(page).node.Annots()?.asArray() ?? []) {
+    const d = pdf.context.lookup(ref) as PDFDict | undefined;
+    if (!d || String(d.get(lib.PDFName.of('Subtype'))) !== '/Link') continue;
+    const r = (d.lookup(lib.PDFName.of('Rect')) as PDFArray).asRectangle();
+    if (Math.abs(r.x - at.x) > 2 || Math.abs(r.y - at.y) > 2) continue;
+    d.delete(lib.PDFName.of('Dest'));
+    d.set(lib.PDFName.of('A'), pdf.context.obj({ S: 'URI', URI: lib.PDFString.of(uri) }));
     return;
   }
   throw new Error('link not found');
