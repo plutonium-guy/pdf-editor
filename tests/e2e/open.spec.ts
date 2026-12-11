@@ -96,7 +96,7 @@ test('drop replaces document', async ({ page }) => {
 test('multiple files opens first with toast', async ({ page }) => {
   await dropFiles(page, [asDrop('rotated.pdf'), asDrop('three-pages.pdf')]);
   await expect(page.getByTestId('doc-title')).toHaveText('rotated.pdf');
-  await expect(page.getByTestId('toast')).toHaveText('Opened first file; merge comes in Pages tab.');
+  await expect(page.getByTestId('toast')).toHaveText('Opened the first file. To combine files, use Pages › Add files.');
 });
 
 test('theme follows system', async ({ page }) => {

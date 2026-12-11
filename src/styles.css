@@ -405,3 +405,6 @@ select.form-list { padding: 0; }
 .page-grid.dragging .page-cell { cursor: grabbing; }
 .drop-indicator { position: absolute; width: 4px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .tool:disabled { opacity: 0.4; cursor: default; }
+.split-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+.split-row .text-input { flex: 1; }
+.split-row .text-input.num { flex: 0 0 72px; }

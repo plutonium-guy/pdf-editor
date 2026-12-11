@@ -20,7 +20,7 @@ type Listener<K extends keyof Events> = (v: Events[K]) => void;
 export const MESSAGES = {
   tooLarge: 'This file is too large (max 200 MB).',
   corrupt: "Couldn't open this file — it isn't a valid PDF.",
-  multiple: 'Opened first file; merge comes in Pages tab.',
+  multiple: 'Opened the first file. To combine files, use Pages › Add files.',
   failed: "Couldn't open this file.",
   engineFailed: 'The PDF engine failed to load. Reload the page to try again.',
   engineCrashed: 'The PDF engine stopped unexpectedly and was restarted. Please open the file again.',
@@ -52,6 +52,8 @@ export class App {
   private openingEl: HTMLElement;
   private titleEl: HTMLElement;
   private listeners: { [K in keyof Events]?: Listener<K>[] } = {};
+  /** Adds files' pages to the open document (set by the Pages tab). */
+  addFiles: ((files: File[]) => Promise<void>) | null = null;
 
   constructor(mount: HTMLElement, private createEngine: () => Promise<Engine>) {
     this.root = document.createElement('div');
@@ -94,7 +96,7 @@ export class App {
     this.history.onDrop((cmd) => cmd.dispose?.());
     this.syncHistory();
 
-    this.dropzone = createDropzone((files) => this.openFiles(files));
+    this.dropzone = createDropzone((files) => void this.openFiles(files));
     this.canvasArea.append(this.dropzone.el);
     this.root.querySelector('[data-action=open]')!.addEventListener('click', () => this.dropzone.input.click());
     window.addEventListener('keydown', (e) => {
@@ -163,9 +165,21 @@ export class App {
     return this.engine;
   }
 
-  private openFiles(files: File[]): void {
+  private async openFiles(files: File[]): Promise<void> {
     const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
     const first = pdfs[0] ?? files[0];
+    if (this.doc && pdfs.length > 1 && this.addFiles) {
+      const add = await confirmDialog({
+        title: `Add ${pdfs.length} files to this document?`,
+        body: 'Their pages go after the selected page, or at the end.',
+        confirm: 'Add',
+        cancel: 'Open first file',
+      });
+      if (add === null) return;
+      if (add) return this.addFiles(pdfs);
+      void this.openFile(first);
+      return;
+    }
     void this.openFile(first).then((ok) => {
       if (ok && files.length > 1) showToast(MESSAGES.multiple);
     });

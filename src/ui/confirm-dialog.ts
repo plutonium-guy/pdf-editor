@@ -1,5 +1,8 @@
-/** Modal yes/no question. Resolves true when the confirm button is chosen. */
-export function confirmDialog(opts: { title: string; body?: string; confirm: string; cancel?: string; danger?: boolean }): Promise<boolean> {
+/**
+ * Modal yes/no question. Resolves true for the confirm button, false for the cancel button,
+ * null when dismissed (Esc).
+ */
+export function confirmDialog(opts: { title: string; body?: string; confirm: string; cancel?: string; danger?: boolean }): Promise<boolean | null> {
   const dlg = document.createElement('dialog');
   dlg.className = 'dialog';
   dlg.setAttribute('aria-labelledby', 'confirm-title');
@@ -22,7 +25,7 @@ export function confirmDialog(opts: { title: string; body?: string; confirm: str
   dlg.querySelector('[data-v=yes]')!.textContent = opts.confirm;
   document.body.append(dlg);
   return new Promise((resolve) => {
-    const done = (v: boolean) => {
+    const done = (v: boolean | null) => {
       dlg.close();
       dlg.remove();
       resolve(v);
@@ -30,7 +33,7 @@ export function confirmDialog(opts: { title: string; body?: string; confirm: str
     dlg.querySelector('[data-v=no]')!.addEventListener('click', () => done(false));
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault();
-      done(false);
+      done(null);
     });
     dlg.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
