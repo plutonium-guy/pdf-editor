@@ -43,7 +43,17 @@ export class Engine {
     });
   }
 
+  /** Rejects with EngineError (see protocol.ts) on failure. */
   open(bytes: ArrayBuffer, password?: string): Promise<DocInfo> {
     return this.call<DocInfo>({ op: 'open', bytes, password }, [bytes]);
+  }
+
+  /** scale 1.0 = 72 DPI. */
+  render(index: number, scale: number): Promise<ImageBitmap> {
+    return this.call<ImageBitmap>({ op: 'render', index, scale });
+  }
+
+  save(): Promise<Uint8Array> {
+    return this.call<Uint8Array>({ op: 'save' });
   }
 }

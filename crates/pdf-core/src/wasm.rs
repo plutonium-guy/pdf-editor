@@ -1,5 +1,7 @@
-//! wasm-bindgen surface used by the engine worker.
+//! wasm-bindgen surface used by the engine worker. Errors are thrown as `JsError` with
+//! message `"{code}: {text}"`; the worker splits off the code.
 
+use crate::{CoreError, Document};
 use pdfium_render::prelude::*;
 use std::sync::OnceLock;
 use wasm_bindgen::prelude::*;
@@ -10,21 +12,60 @@ fn pdfium() -> &'static Pdfium {
     PDFIUM.get_or_init(Pdfium::default)
 }
 
+fn js(e: CoreError) -> JsError {
+    JsError::new(&format!("{}: {}", e.code(), e))
+}
+
+#[wasm_bindgen]
+pub struct RenderedPage {
+    pub width: u32,
+    pub height: u32,
+    rgba: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl RenderedPage {
+    /// Moves the pixel buffer out (copied once into a JS Uint8Array).
+    pub fn take_rgba(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.rgba)
+    }
+}
+
 #[wasm_bindgen]
 pub struct PdfDoc {
-    doc: PdfDocument<'static>,
+    doc: Document<'static>,
 }
 
 #[wasm_bindgen]
 impl PdfDoc {
     pub fn open(bytes: Vec<u8>, password: Option<String>) -> Result<PdfDoc, JsError> {
-        let doc = pdfium()
-            .load_pdf_from_byte_vec(bytes, password.as_deref())
-            .map_err(|e| JsError::new(&e.to_string()))?;
-        Ok(PdfDoc { doc })
+        Ok(PdfDoc { doc: Document::open(pdfium(), bytes, password.as_deref()).map_err(js)? })
     }
 
     pub fn page_count(&self) -> u32 {
-        self.doc.pages().len() as u32
+        self.doc.page_count()
+    }
+
+    /// Flat `[w0, h0, w1, h1, ...]` in displayed points.
+    pub fn page_sizes(&self) -> Result<Vec<f32>, JsError> {
+        let mut out = Vec::with_capacity(self.doc.page_count() as usize * 2);
+        for i in 0..self.doc.page_count() {
+            let (w, h) = self.doc.page_size(i).map_err(js)?;
+            out.extend([w, h]);
+        }
+        Ok(out)
+    }
+
+    pub fn encrypted(&self) -> bool {
+        self.doc.was_encrypted()
+    }
+
+    pub fn render(&self, index: u32, scale: f32) -> Result<RenderedPage, JsError> {
+        let r = self.doc.render(index, scale).map_err(js)?;
+        Ok(RenderedPage { width: r.width, height: r.height, rgba: r.rgba })
+    }
+
+    pub fn save(&self) -> Result<Vec<u8>, JsError> {
+        self.doc.save().map_err(js)
     }
 }

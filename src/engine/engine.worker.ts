@@ -2,12 +2,22 @@
 // Module worker: loads PDFium (Emscripten, wrapped as ES module by build-core.sh) and
 // pdf-core (wasm-bindgen ES module), then binds them together. attachWasmExports() publishes
 // the function table where pdfium-render looks for it (see scripts/build-core.sh).
-import type { Request, Response, ReadyMessage } from './protocol';
+import { parseCoreError, type DocInfo, type Request, type Response, type ReadyMessage } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope & { __PDFIUM_CONFIG__: Record<string, unknown> };
 
+interface RenderedPage {
+  width: number;
+  height: number;
+  take_rgba(): Uint8Array;
+  free(): void;
+}
 interface PdfDoc {
   page_count(): number;
+  page_sizes(): Float32Array;
+  encrypted(): boolean;
+  render(index: number, scale: number): RenderedPage;
+  save(): Uint8Array;
   free(): void;
 }
 interface CoreModule {
@@ -36,13 +46,35 @@ async function boot(): Promise<void> {
   }
 }
 
-function handle(req: Request): unknown {
+function requireDoc(): PdfDoc {
+  if (!doc) throw new Error('invalid: no document open');
+  return doc;
+}
+
+/** Returns [value, transferables]. */
+async function handle(req: Request): Promise<[unknown, Transferable[]]> {
   switch (req.op) {
     case 'open': {
       doc?.free();
       doc = null;
       doc = core.PdfDoc.open(new Uint8Array(req.bytes), req.password);
-      return { pageCount: doc.page_count() };
+      const flat = doc.page_sizes();
+      const pageSizes: [number, number][] = [];
+      for (let i = 0; i < flat.length; i += 2) pageSizes.push([flat[i], flat[i + 1]]);
+      const info: DocInfo = { pageCount: doc.page_count(), pageSizes, encrypted: doc.encrypted() };
+      return [info, []];
+    }
+    case 'render': {
+      const r = requireDoc().render(req.index, req.scale);
+      const { width, height } = r;
+      const rgba = r.take_rgba();
+      r.free();
+      const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength), width, height));
+      return [bitmap, [bitmap]];
+    }
+    case 'save': {
+      const bytes = requireDoc().save();
+      return [bytes, [bytes.buffer]];
     }
   }
 }
@@ -55,11 +87,10 @@ const ready = boot().then(
 self.onmessage = async (ev: MessageEvent<Request>) => {
   await ready;
   const req = ev.data;
-  let res: Response;
   try {
-    res = { id: req.id, ok: true, value: handle(req) };
+    const [value, transfer] = await handle(req);
+    self.postMessage({ id: req.id, ok: true, value } satisfies Response, transfer);
   } catch (e) {
-    res = { id: req.id, ok: false, error: { code: 'pdfium', message: String(e) } };
+    self.postMessage({ id: req.id, ok: false, error: parseCoreError(e) } satisfies Response);
   }
-  self.postMessage(res);
 };

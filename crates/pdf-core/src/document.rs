@@ -1,0 +1,72 @@
+use crate::error::CoreError;
+use pdfium_render::prelude::*;
+
+/// Largest input accepted, checked before PDFium parses anything.
+pub const MAX_BYTES: usize = 200 * 1024 * 1024;
+
+#[derive(Debug)]
+/// An open PDF. Page indices are zero-based; sizes are in points as displayed (after /Rotate).
+pub struct Document<'a> {
+    pub(crate) doc: PdfDocument<'a>,
+}
+
+/// RGBA8 pixels, row-major, opaque.
+#[derive(Debug)]
+pub struct Rendered {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl<'a> Document<'a> {
+    pub fn open(pdfium: &'a Pdfium, bytes: Vec<u8>, password: Option<&str>) -> Result<Self, CoreError> {
+        if bytes.len() > MAX_BYTES {
+            return Err(CoreError::TooLarge);
+        }
+        let doc = pdfium
+            .load_pdf_from_byte_vec(bytes, password)
+            .map_err(|e| CoreError::from_load(e, password.is_some()))?;
+        Ok(Document { doc })
+    }
+
+    pub fn page_count(&self) -> u32 {
+        self.doc.pages().len() as u32
+    }
+
+    pub fn was_encrypted(&self) -> bool {
+        !matches!(
+            self.doc.permissions().security_handler_revision(),
+            Ok(PdfSecurityHandlerRevision::Unprotected)
+        )
+    }
+
+    pub(crate) fn page(&self, index: u32) -> Result<PdfPage<'_>, CoreError> {
+        if index >= self.page_count() {
+            return Err(CoreError::PageOutOfRange(index));
+        }
+        Ok(self.doc.pages().get(index as PdfPageIndex)?)
+    }
+
+    pub fn page_size(&self, index: u32) -> Result<(f32, f32), CoreError> {
+        let p = self.page(index)?;
+        Ok((p.width().value, p.height().value))
+    }
+
+    /// Renders a page; scale 1.0 = 72 DPI. Annotations and form fields are drawn.
+    pub fn render(&self, index: u32, scale: f32) -> Result<Rendered, CoreError> {
+        let page = self.page(index)?;
+        let w = (page.width().value * scale).round().max(1.0) as i32;
+        let h = (page.height().value * scale).round().max(1.0) as i32;
+        let cfg = PdfRenderConfig::new()
+            .set_target_size(w, h)
+            .render_form_data(true)
+            .render_annotations(true)
+            .set_clear_color(PdfColor::WHITE);
+        let bmp = page.render_with_config(&cfg)?;
+        Ok(Rendered { width: bmp.width() as u32, height: bmp.height() as u32, rgba: bmp.as_rgba_bytes() })
+    }
+
+    pub fn save(&self) -> Result<Vec<u8>, CoreError> {
+        Ok(self.doc.save_to_bytes()?)
+    }
+}
