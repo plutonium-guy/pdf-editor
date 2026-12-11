@@ -3,7 +3,7 @@
 // pdf-core (wasm-bindgen ES module), then binds them together. attachWasmExports() publishes
 // the function table where pdfium-render looks for it (see scripts/build-core.sh).
 import { SnapshotStore } from './snapshot-store';
-import { parseCoreError, type AnnotData, type DocInfo, type PageSizes, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
+import { parseCoreError, type AnnotData, type DocInfo, type PageImage, type PageSizes, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope & { __PDFIUM_CONFIG__: Record<string, unknown> };
 
@@ -37,6 +37,8 @@ interface PdfDoc {
   export_bytes(): Uint8Array;
   detect_fields(page: number): unknown;
   stamp_text(items: unknown, style: unknown): void;
+  page_images(page: number): PageImage[];
+  grayscale(pages: Uint32Array, rasterize: boolean): void;
   crop_pages(pages: Uint32Array, margins: Float32Array): void;
   flip_pages(pages: Uint32Array, horizontal: boolean): void;
   resize_pages(pages: Uint32Array, w: number, h: number): void;
@@ -245,6 +247,13 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [null, []];
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
+      return [null, []];
+    case 'pageImages': {
+      const imgs = requireDoc(req.docId).page_images(req.page);
+      return [imgs, imgs.map((i) => i.bytes.buffer as ArrayBuffer)];
+    }
+    case 'grayscale':
+      requireDoc(req.docId).grayscale(new Uint32Array(req.pages), req.rasterize);
       return [null, []];
     case 'cropPages':
       requireDoc(req.docId).crop_pages(new Uint32Array(req.pages), new Float32Array(req.margins));

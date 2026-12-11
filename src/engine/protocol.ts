@@ -168,6 +168,9 @@ export interface FieldCandidate {
   rect: Rect;
 }
 
+/** An image found in page content: its JPEG file, or decoded RGBA pixels. */
+export type PageImage = { kind: 'jpeg'; bytes: Uint8Array } | { kind: 'rgba'; width: number; height: number; bytes: Uint8Array };
+
 export type StampPosition = 'center' | 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right';
 
 export interface StampStyle {
@@ -216,6 +219,8 @@ export type Request =
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
   | { id: number; op: 'detectFields'; docId: number; page: number }
+  | { id: number; op: 'pageImages'; docId: number; page: number }
+  | { id: number; op: 'grayscale'; docId: number; pages: number[]; rasterize: boolean }
   | { id: number; op: 'cropPages'; docId: number; pages: number[]; margins: [number, number, number, number] }
   | { id: number; op: 'flipPages'; docId: number; pages: number[]; horizontal: boolean }
   | { id: number; op: 'resizePages'; docId: number; pages: number[]; size: [number, number] }

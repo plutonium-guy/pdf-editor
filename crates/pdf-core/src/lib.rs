@@ -14,6 +14,7 @@ mod pages;
 mod pagetools;
 mod redact;
 mod stamp;
+mod images;
 mod text;
 mod text_select;
 
@@ -26,6 +27,7 @@ pub use links::{LinkInfo, LinkTarget};
 pub use forms::{FieldInfo, FieldKind};
 pub use pages::Snapshot;
 pub use redact::REDACT_DPI;
+pub use images::ExtractedImage;
 pub use stamp::{StampItem, StampPosition, StampStyle};
 pub use text::{Hit, OutlineItem, SearchResult};
 

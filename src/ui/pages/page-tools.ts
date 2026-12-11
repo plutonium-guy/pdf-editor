@@ -12,7 +12,7 @@ import { rangeLabel } from './ranges';
 const SHEETS: Record<string, [number, number]> = { Letter: [612, 792], A4: [595.28, 841.89], Legal: [612, 1008], A3: [841.89, 1190.55], A5: [419.53, 595.28] };
 
 /** A small form dialog; resolves with the named inputs' values, or null. */
-function formDialog(title: string, fields: string, submit: string, check?: (v: Record<string, string>) => string | null): Promise<Record<string, string> | null> {
+export function formDialog(title: string, fields: string, submit: string, check?: (v: Record<string, string>) => string | null): Promise<Record<string, string> | null> {
   const dlg = document.createElement('dialog');
   dlg.className = 'dialog';
   dlg.setAttribute('aria-label', title);
@@ -35,7 +35,11 @@ function formDialog(title: string, fields: string, submit: string, check?: (v: R
     dlg.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
       const v: Record<string, string> = {};
-      for (const el of dlg.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[name]')) v[el.name] = el instanceof HTMLInputElement && el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value;
+      for (const el of dlg.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[name]')) {
+        if (el instanceof HTMLInputElement && el.type === 'radio') {
+          if (el.checked) v[el.name] = el.value;
+        } else v[el.name] = el instanceof HTMLInputElement && el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value;
+      }
       const problem = check?.(v);
       if (problem) {
         const err = dlg.querySelector<HTMLElement>('.form-error')!;

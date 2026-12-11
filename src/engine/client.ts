@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { AnnotKind, StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { AnnotKind, PageImage, StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -243,6 +243,16 @@ export class Engine {
 
   linkRestore(id: string): Promise<void> {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
+  }
+
+  /** Images drawn in a page's content. */
+  pageImages(page: number): Promise<PageImage[]> {
+    return this.doc<PageImage[]>({ op: 'pageImages', page });
+  }
+
+  /** Recolours page content in greyscale, or (rasterize) replaces pages by greyscale images. */
+  grayscale(pages: number[], rasterize: boolean): Promise<void> {
+    return this.doc<void>({ op: 'grayscale', pages, rasterize });
   }
 
   /** Crops by display margins [top, right, bottom, left]. */

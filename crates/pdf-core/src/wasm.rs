@@ -262,6 +262,34 @@ impl PdfDoc {
         self.doc.stamp_text(&items, &style).map_err(js)
     }
 
+    // --- images / colour ---
+
+    pub fn page_images(&self, page: u32) -> Result<JsValue, JsError> {
+        let imgs = self.doc.page_images(page).map_err(js)?;
+        let arr = js_sys::Array::new();
+        for i in imgs {
+            let o = js_sys::Object::new();
+            match i {
+                crate::ExtractedImage::Jpeg { bytes } => {
+                    js_sys::Reflect::set(&o, &"kind".into(), &"jpeg".into()).ok();
+                    js_sys::Reflect::set(&o, &"bytes".into(), &js_sys::Uint8Array::from(bytes.as_slice())).ok();
+                }
+                crate::ExtractedImage::Rgba { width, height, rgba } => {
+                    js_sys::Reflect::set(&o, &"kind".into(), &"rgba".into()).ok();
+                    js_sys::Reflect::set(&o, &"width".into(), &width.into()).ok();
+                    js_sys::Reflect::set(&o, &"height".into(), &height.into()).ok();
+                    js_sys::Reflect::set(&o, &"bytes".into(), &js_sys::Uint8Array::from(rgba.as_slice())).ok();
+                }
+            }
+            arr.push(&o);
+        }
+        Ok(arr.into())
+    }
+
+    pub fn grayscale(&mut self, pages: Vec<u32>, rasterize: bool) -> Result<(), JsError> {
+        self.doc.grayscale(&pages, rasterize).map_err(js)
+    }
+
     // --- page tools ---
 
     pub fn crop_pages(&mut self, pages: Vec<u32>, margins: Vec<f32>) -> Result<(), JsError> {

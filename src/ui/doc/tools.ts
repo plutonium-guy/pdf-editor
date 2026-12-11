@@ -6,7 +6,9 @@ import type { App } from '../app';
 import { icon } from '../icons';
 import { showToast } from '../toast';
 import { runStructural } from '../../edit/structure';
-import { saveDocument } from '../save';
+import { baseName, downloadBytes, saveDocument } from '../save';
+import { formDialog } from '../pages/page-tools';
+import { zipStore } from '../pages/zip';
 import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
 import type { FontLibrary } from '../../edit/fonts';
 import { openStampDialog, type StampMode } from './stamp-dialog';
@@ -60,6 +62,8 @@ export class DocTools {
     this.add({ label: 'Compress…', run: () => this.compress() });
     this.add({ label: 'Protect with password…', when: () => !this.app.doc?.info.encrypted, run: () => this.protect() });
     this.add({ label: 'Remove password', when: () => !!this.app.doc?.info.encrypted, run: () => this.unlock() });
+    this.add({ label: 'Extract images', run: () => this.extractImages() });
+    this.add({ label: 'Grayscale…', run: () => this.grayscale() });
     this.add({ label: 'Bookmarks…', run: () => this.bookmarks() });
     this.add({ label: 'Document properties…', run: () => this.properties() });
     this.add({ label: 'Watermark…', run: () => this.stamp('watermark') });
@@ -112,6 +116,43 @@ export class DocTools {
   private close(): void {
     this.menu?.remove();
     this.menu = null;
+  }
+
+  /** Downloads every image drawn in the pages: JPEGs as they are, others as PNG. */
+  private async extractImages(): Promise<void> {
+    const doc = this.app.doc;
+    if (!doc) return;
+    const e = await this.app.getEngine();
+    const base = baseName(doc.name);
+    const files: { name: string; bytes: Uint8Array }[] = [];
+    for (let p = 0; p < doc.info.pageCount; p++) {
+      const imgs = await e.pageImages(p);
+      for (const [k, img] of imgs.entries()) {
+        const name = `${base} (page ${p + 1}, image ${k + 1})`;
+        if (img.kind === 'jpeg') files.push({ name: `${name}.jpg`, bytes: img.bytes });
+        else files.push({ name: `${name}.png`, bytes: await encodePng(img.width, img.height, img.bytes) });
+      }
+    }
+    if (!files.length) return showToast('This PDF has no images to extract.');
+    if (files.length === 1) downloadBytes(files[0].bytes, files[0].name, files[0].name.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
+    else downloadBytes(zipStore(files), `${base} (images).zip`, 'application/zip');
+  }
+
+  private async grayscale(): Promise<void> {
+    const doc = this.app.doc;
+    if (!doc) return;
+    const v = await formDialog(
+      'Convert to greyscale',
+      `<div class="field-checks" style="flex-direction:column">
+         <label><input type="radio" name="mode" value="keep" checked> Keep text and vectors (annotations keep their colours)</label>
+         <label><input type="radio" name="mode" value="raster"> Convert everything to greyscale images (text is no longer selectable)</label>
+       </div>`,
+      'Convert',
+    );
+    if (!v) return;
+    const pages = [...Array(doc.info.pageCount).keys()];
+    const rasterize = v.mode === 'raster';
+    await runStructural(this.app, 'Convert to greyscale', (en) => en.grayscale(pages, rasterize), rasterize ? {} : { pagesChanged: false });
   }
 
   private async bookmarks(): Promise<void> {
@@ -330,4 +371,10 @@ function setProps(pdf: PDFDocument, lib: PdfLib, v: DocProps): void {
   set('Creator', v.creator);
   set('Producer', v.producer);
   if (v.clearXmp) pdf.catalog.delete(lib.PDFName.of('Metadata'));
+}
+
+async function encodePng(width: number, height: number, rgba: Uint8Array): Promise<Uint8Array> {
+  const c = new OffscreenCanvas(width, height);
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer, rgba.byteOffset, rgba.byteLength), width, height), 0, 0);
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
