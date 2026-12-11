@@ -75,6 +75,8 @@ export interface AnnotData {
   fill: string | null;
   text: string | null;
   fontSize: number | null;
+  /** Quarter turns clockwise applied by page rotations since it was drawn (engine-managed). */
+  rotation?: number;
   /** Never returned by annotList (kept engine-side). */
   image?: ImageData;
 }

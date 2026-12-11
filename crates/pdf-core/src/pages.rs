@@ -45,7 +45,12 @@ impl Document<'_> {
 
     /// Reloads `s.bytes` (with this document's password) and puts its id map back.
     pub fn restore(&mut self, s: &Snapshot) -> Result<(), CoreError> {
-        let doc = load(self.pdfium, s.bytes.clone(), self.password())?;
+        self.restore_bytes(s.bytes.clone(), s)
+    }
+
+    /// `restore` with the snapshot's bytes handed over (no copy).
+    pub fn restore_bytes(&mut self, bytes: Vec<u8>, s: &Snapshot) -> Result<(), CoreError> {
+        let doc = load(self.pdfium, bytes, self.password())?;
         self.doc = doc;
         self.annots.restore_from(&s.annots);
         self.garbage = s.garbage;
@@ -148,7 +153,8 @@ impl Document<'_> {
         if at > self.page_count() {
             return Err(CoreError::PageOutOfRange(at));
         }
-        if bytes.len() > MAX_BYTES || self.save()?.len() + bytes.len() > MAX_BYTES {
+        // One serialization measures the result; no compaction pass needed for the estimate.
+        if bytes.len() > MAX_BYTES || self.doc.save_to_bytes()?.len() + bytes.len() > MAX_BYTES {
             return Err(CoreError::TooLarge);
         }
         let src = load(self.pdfium, bytes, password)?;
@@ -157,6 +163,12 @@ impl Document<'_> {
             return Ok(0);
         }
         self.doc.pages_mut().copy_page_range_from_document(&src, 0..=(added - 1) as PdfPageIndex, at as PdfPageIndex)?;
+        // Imported pages can still point into `src` (form widgets do: PDFium links them to the
+        // source's AcroForm objects), so serialize and reload while `src` is alive. Page and
+        // annotation order are unchanged, so the id map stays valid.
+        let merged = self.doc.save_to_bytes()?;
+        self.doc = load(self.pdfium, merged, self.password())?;
+        drop(src);
         self.annots.remap_pages(|p| Some(if p >= at { p + added } else { p }));
         Ok(added)
     }

@@ -10,6 +10,16 @@ export interface Command {
   dispose?(): void;
 }
 
+/** Thrown by a command whose undo / redo state was discarded (e.g. an evicted snapshot). */
+export interface ExpiredError {
+  expired: true;
+  message: string;
+}
+
+function isExpired(e: unknown): e is ExpiredError {
+  return typeof e === 'object' && e !== null && (e as ExpiredError).expired === true;
+}
+
 interface Entry {
   cmd: Command;
   serial: number;
@@ -74,7 +84,13 @@ export class History {
       try {
         await e.cmd.undo();
       } catch (err) {
-        this.done.push(e);
+        if (isExpired(err)) {
+          // Can't go back past this point any more: forget it and everything older.
+          this.dropped([...this.done, e]);
+          this.done = [];
+          this.base = e.serial;
+          this.emit();
+        } else this.done.push(e);
         throw err;
       }
       this.undone.push(e);
@@ -90,7 +106,11 @@ export class History {
       try {
         await e.cmd.do();
       } catch (err) {
-        this.undone.push(e);
+        if (isExpired(err)) {
+          this.dropped([e, ...this.undone.reverse()]);
+          this.undone = [];
+          this.emit();
+        } else this.undone.push(e);
         throw err;
       }
       this.done.push(e);

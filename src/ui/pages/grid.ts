@@ -51,6 +51,7 @@ export class PageGrid {
   }
 
   show(sizes: [number, number][]): void {
+    const hadFocus = this.list.contains(document.activeElement);
     this.lazy.clear();
     this.selection.clamp(sizes.length);
     this.focusIdx = Math.min(this.focusIdx, Math.max(0, sizes.length - 1));
@@ -81,6 +82,8 @@ export class PageGrid {
     this.el.hidden = false;
     this.lazy.attach(this.cells, canvases, sizes);
     this.renderSelection();
+    // Rebuilding the cells drops focus; keep keyboard users in the grid.
+    if (hadFocus) this.cells[this.focusIdx]?.focus({ preventScroll: true });
   }
 
   hide(): void {
@@ -99,6 +102,7 @@ export class PageGrid {
     for (const p of pages) this.selection.click(p, { shift: false, meta: true });
     if (pages.length) this.focusIdx = pages[0];
     this.renderSelection();
+    if (this.list.contains(document.activeElement)) this.cells[this.focusIdx]?.focus({ preventScroll: true });
   }
 
   private renderSelection(): void {

@@ -182,7 +182,9 @@ export class FormsTab {
     if (!layer || !s) return;
     for (const f of await s.list(page)) {
       const el = layer.querySelector<HTMLElement>(`[data-id="${f.id}"]`);
-      if (el && el !== document.activeElement) this.setValue(el, f);
+      // A focused text box keeps what the user is typing; everything else shows the document.
+      const typing = el === document.activeElement && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text'));
+      if (el && !typing) this.setValue(el, f);
     }
   }
 

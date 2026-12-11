@@ -272,3 +272,22 @@ test('undo page delete then undo annotation', async ({ page }) => {
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(page.getByTestId('page-2')).toHaveCount(0);
 });
+
+test('grid keeps keyboard focus after a page operation', async ({ page }) => {
+  await openPages(page);
+  await cell(page, 2).click();
+  await page.keyboard.press('Delete');
+  await expect(cells(page)).toHaveCount(2);
+  await expect(page.locator('[role=option]:focus')).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(page.locator('[role=option][aria-selected=true]')).toHaveCount(2);
+});
+
+test('merging a PDF with form fields then saving works', async ({ page }) => {
+  await openPages(page);
+  await addFiles(page, 'form.pdf');
+  await expect(cells(page)).toHaveCount(4);
+  const { bytes } = await download(page, () => page.getByRole('button', { name: 'Save' }).click());
+  expect(bytes.subarray(0, 4).toString('latin1')).toBe('%PDF');
+  await expect(page.getByText('The PDF engine stopped unexpectedly')).toHaveCount(0);
+});

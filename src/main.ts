@@ -11,7 +11,7 @@ import { Selection, SelectionLayer } from './ui/annotate/selection';
 import { SignTools } from './ui/sign/tools';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
-import { setupSave } from './ui/save';
+import { saveSettings, setupSave } from './ui/save';
 import { renderOutline, Search } from './ui/search';
 import { SidePanel } from './ui/side-panel';
 import { Thumbnails } from './ui/thumbnails';
@@ -82,6 +82,7 @@ app.on('docOpened', async (doc) => {
     pagesTab.invalidate(pages);
   });
   forms.onChange((pages) => formsTab.storeChanged(pages));
+  saveSettings.flatten = false; // a per-document choice
   formsTab.reset();
   selection.select(null);
   // List annotations document-wide only after the first pages had their turn in the engine.

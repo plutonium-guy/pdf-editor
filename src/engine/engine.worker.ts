@@ -2,6 +2,7 @@
 // Module worker: loads PDFium (Emscripten, wrapped as ES module by build-core.sh) and
 // pdf-core (wasm-bindgen ES module), then binds them together. attachWasmExports() publishes
 // the function table where pdfium-render looks for it (see scripts/build-core.sh).
+import { SnapshotStore } from './snapshot-store';
 import { parseCoreError, type AnnotData, type DocInfo, type PageSizes, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope & { __PDFIUM_CONFIG__: Record<string, unknown> };
@@ -72,9 +73,9 @@ let core: CoreModule;
 const docs = new Map<number, PdfDoc>();
 let nextDocId = 1;
 
-/** Undo snapshots' bytes per document, oldest first; the WASM side keeps their id maps. */
-const SNAPSHOT_LIMIT = 20;
-const snapshots = new Map<number, Map<number, Uint8Array>>();
+/** Undo snapshots' bytes per document; the WASM side keeps their id maps. */
+const SNAPSHOT_LIMITS = { count: 20, bytes: 1024 * 1024 * 1024 };
+const snapshots = new Map<number, SnapshotStore>();
 let nextSnapId = 1;
 
 function sizesOf(doc: PdfDoc): PageSizes {
@@ -227,24 +228,15 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       const snapId = nextSnapId++;
       const bytes = doc.snapshot(snapId);
       let store = snapshots.get(req.docId);
-      if (!store) snapshots.set(req.docId, (store = new Map()));
-      store.set(snapId, bytes);
-      for (const old of store.keys()) {
-        if (store.size <= SNAPSHOT_LIMIT) break;
-        store.delete(old);
-        doc.drop_snapshot(old);
-      }
+      if (!store) snapshots.set(req.docId, (store = new SnapshotStore(SNAPSHOT_LIMITS)));
+      for (const old of store.add(snapId, bytes)) doc.drop_snapshot(old);
       return [snapId, []];
     }
     case 'restore': {
       const doc = requireDoc(req.docId);
-      const store = snapshots.get(req.docId);
-      const bytes = store?.get(req.snapId);
-      if (!store || !bytes) throw new Error('invalid: snapshot expired');
+      const bytes = snapshots.get(req.docId)?.get(req.snapId);
+      if (!bytes) throw new Error('invalid: snapshot expired');
       doc.restore(req.snapId, bytes);
-      // most recently used last
-      store.delete(req.snapId);
-      store.set(req.snapId, bytes);
       return [sizesOf(doc), []];
     }
     case 'dropSnapshot': {

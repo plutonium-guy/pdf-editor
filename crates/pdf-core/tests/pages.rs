@@ -218,3 +218,53 @@ fn restore_encrypted_doc() {
     assert_eq!(Document::open(pdfium(), saved.clone(), None).unwrap_err().code(), "password_required");
     assert_eq!(Document::open(pdfium(), saved, Some("secret")).unwrap().page_count(), 3);
 }
+
+#[test]
+fn import_form_document_then_save_and_render() {
+    let mut d = open("three-pages.pdf");
+    d.import_pages(fixture("form.pdf"), None, 3).unwrap();
+    let _ = d.render(3, 0.5).unwrap();
+    let _ = d.annot_list(3).unwrap();
+    let saved = d.save().unwrap();
+    assert_eq!(open_bytes(saved).page_count(), 4);
+    let mut f = open("form.pdf");
+    f.import_pages(fixture("form.pdf"), None, 1).unwrap();
+    let _ = f.render(1, 0.5).unwrap();
+    let _ = f.snapshot().unwrap();
+}
+
+/// Bounding box [w, h] of dark pixels inside `r`.
+fn ink_box(img: &Rendered, r: Rect, pred: impl Fn([u8; 3]) -> bool) -> (u32, u32) {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in r[1] as u32..(r[1] + r[3]) as u32 {
+        for x in r[0] as u32..(r[0] + r[2]) as u32 {
+            let i = ((y * img.width + x) * 4) as usize;
+            if pred([img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]) {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+    }
+    if x1 < x0 { (0, 0) } else { (x1 - x0 + 1, y1 - y0 + 1) }
+}
+
+#[test]
+fn restyle_rotated_text_box_and_image_keeps_orientation() {
+    let mut d = open("three-pages.pdf");
+    let text = AnnotData {
+        rect: Some([100.0, 300.0, 300.0, 30.0]),
+        text: Some("Hello rotated world".into()),
+        font_size: Some(18.0),
+        color: "#e5484d".into(),
+        ..AnnotData::new(AnnotKind::Text)
+    };
+    let tid = d.annot_create(0, &text, None).unwrap();
+    d.rotate_pages(&[0], 1).unwrap();
+    let whole = [0.0, 0.0, 792.0, 612.0];
+    let before = ink_box(&d.render(0, 1.0).unwrap(), whole, reddish);
+    assert!(before.1 > before.0 * 3, "text runs top-to-bottom after the turn: {before:?}");
+    let mut data = d.annot_list(0).unwrap().into_iter().find(|a| a.id == tid).unwrap().data.unwrap();
+    data.color = "#2050e0".into();
+    d.annot_update(&tid, &data).unwrap();
+    let after = ink_box(&d.render(0, 1.0).unwrap(), whole, bluish);
+    assert!((after.0 as i32 - before.0 as i32).abs() <= 3 && (after.1 as i32 - before.1 as i32).abs() <= 6, "restyle keeps the turned text: {before:?} vs {after:?}");
+}

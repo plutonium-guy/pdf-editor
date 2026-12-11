@@ -155,4 +155,21 @@ describe('History', () => {
     h.clear();
     expect(dropped).toEqual(['a', 'c', 'b', 'e', 'd']);
   });
+
+  it('an expired undo drops that entry and everything older', async () => {
+    const log: string[] = [];
+    const dropped: string[] = [];
+    const h = new History();
+    h.onDrop((c) => dropped.push(c.label));
+    await h.push(cmd(log, 'old'));
+    const stale: Command = { label: 'stale', do: async () => {}, undo: () => Promise.reject({ expired: true, message: 'gone' }) };
+    await h.push(stale);
+    await h.push(cmd(log, 'new'));
+    await h.undo();
+    await expect(h.undo()).rejects.toMatchObject({ expired: true });
+    expect(h.canUndo()).toBe(false);
+    expect(h.canRedo()).toBe(true);
+    expect(dropped).toEqual(['old', 'stale']);
+    expect(h.dirty).toBe(true);
+  });
 });

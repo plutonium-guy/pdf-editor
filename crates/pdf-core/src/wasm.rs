@@ -228,11 +228,8 @@ impl PdfDoc {
     }
 
     pub fn restore(&mut self, id: u32, bytes: Vec<u8>) -> Result<(), JsError> {
-        let s = self.snapshots.get_mut(&id).ok_or_else(|| js(CoreError::Invalid("snapshot expired".into())))?;
-        s.bytes = bytes;
-        let r = self.doc.restore(s);
-        s.bytes = Vec::new();
-        r.map_err(js)
+        let s = self.snapshots.get(&id).ok_or_else(|| js(CoreError::Invalid("snapshot expired".into())))?;
+        self.doc.restore_bytes(bytes, s).map_err(js)
     }
 
     pub fn drop_snapshot(&mut self, id: u32) {

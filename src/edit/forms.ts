@@ -4,6 +4,16 @@ import type { FieldInfo } from '../engine/protocol';
 import type { Command } from './history';
 import { runStructural, type StructuralHost } from './structure';
 
+interface Plan {
+  label: string;
+  apply: () => Promise<void>;
+  /** Null: nothing to write back; undo restores a snapshot. */
+  revert: (() => Promise<void>) | null;
+}
+
+/** The field already has the value: nothing to record. */
+class NoChange extends Error {}
+
 export const EDITABLE = new Set<FieldInfo['kind']>(['text', 'checkbox', 'radio', 'combo', 'list']);
 
 export class FormStore {
@@ -51,90 +61,88 @@ export class FormStore {
 
   /**
    * Sets a field: text / combo / list take a string, checkbox a boolean, radio `true` (select
-   * it). One undo step. Undo writes the previous value back; when there is none to write (a
-   * radio group or choice with nothing selected before) it restores a document snapshot.
+   * it). One undo step. What changes (and what undo writes back) is decided when the command
+   * runs, from the engine's current values, so quick repeated clicks can't act on stale state.
+   * When there is no previous value to write back (a radio group or choice with nothing
+   * selected), undo restores a snapshot taken just before.
    */
   async set(id: string, value: string | boolean): Promise<void> {
-    const f = this.find(id);
-    if (!f) throw new Error(`unknown field ${id}`);
+    const f0 = this.find(id);
+    if (!f0) throw new Error(`unknown field ${id}`);
     const e = this.engine;
-    const page = f.page;
-    let apply: () => Promise<void>;
-    let revert: (() => Promise<void>) | null;
-    let label: string;
-    switch (f.kind) {
-      case 'text': {
-        const v = String(value);
-        const prev = f.value ?? '';
-        if (v === prev) return;
-        apply = () => e.formSetText(id, v);
-        revert = () => e.formSetText(id, prev);
-        label = `Fill “${f.name}”`;
-        break;
-      }
-      case 'checkbox': {
-        const on = Boolean(value);
-        if (on === f.checked) return;
-        apply = () => e.formSetChecked(id, on);
-        revert = () => e.formSetChecked(id, !on);
-        label = `${on ? 'Check' : 'Uncheck'} “${f.name}”`;
-        break;
-      }
-      case 'radio': {
-        if (f.checked) return;
-        const prev = [...this.pages.values()].flat().find((x) => x.kind === 'radio' && x.name === f.name && x.checked);
-        apply = () => e.formSetChecked(id, true);
-        revert = prev ? () => e.formSetChecked(prev.id, true) : null;
-        label = `Choose “${f.name}”`;
-        break;
-      }
-      case 'combo':
-      case 'list': {
-        const v = String(value);
-        if (v === f.value) return;
-        const prev = f.value;
-        apply = () => e.formSetChoice(id, v);
-        revert = prev !== null && f.options.includes(prev) ? () => e.formSetChoice(id, prev) : null;
-        label = `Choose “${f.name}”`;
-        break;
-      }
-      default:
-        throw new Error('This field can’t be changed');
-    }
-    const cmd: Command = revert
-      ? {
-          label,
-          do: async () => {
-            await apply();
-            await this.changed(page);
-          },
-          undo: async () => {
-            await revert!();
-            await this.changed(page);
-          },
-        }
-      : this.snapshotCommand(label, apply, page);
-    await this.host.history.push(cmd);
-  }
-
-  /** A change whose undo can only restore a snapshot taken just before it. */
-  private snapshotCommand(label: string, apply: () => Promise<void>, page: number): Command {
-    const e = this.engine;
+    const page = f0.page;
+    let plan: Plan | null = null;
     let before: number | null = null;
-    return {
-      label,
+    const cmd: Command = {
+      label: `Change “${f0.name}”`,
       do: async () => {
-        if (before === null) before = await e.snapshot();
-        await apply();
+        if (!plan) {
+          const fresh = await e.formFields(page);
+          this.pages.set(page, fresh);
+          const f = fresh.find((x) => x.id === id);
+          if (!f) throw new Error(`unknown field ${id}`);
+          const p = this.plan(f, value);
+          if (!p) throw new NoChange();
+          if (!p.revert) before = await e.snapshot();
+          plan = p;
+          cmd.label = p.label;
+        }
+        await plan.apply();
         await this.changed(page);
       },
       undo: async () => {
-        this.host.reloadDoc(await e.restore(before!));
+        if (plan!.revert) {
+          await plan!.revert();
+          await this.changed(page);
+        } else this.host.reloadDoc(await e.restore(before!));
       },
       dispose: () => {
         if (before !== null) void e.dropSnapshot(before);
       },
     };
+    try {
+      await this.host.history.push(cmd);
+    } catch (err) {
+      if (!(err instanceof NoChange)) throw err;
+      // Nothing to do: just make the controls show the document again.
+      this.listeners.forEach((l) => l([page]));
+    }
+  }
+
+  private plan(f: FieldInfo, value: string | boolean): Plan | null {
+    const e = this.engine;
+    const id = f.id;
+    switch (f.kind) {
+      case 'text': {
+        const v = String(value);
+        const prev = f.value ?? '';
+        if (v === prev) return null;
+        return { label: `Fill “${f.name}”`, apply: () => e.formSetText(id, v), revert: () => e.formSetText(id, prev) };
+      }
+      case 'checkbox': {
+        const on = Boolean(value);
+        if (on === f.checked) return null;
+        return { label: `${on ? 'Check' : 'Uncheck'} “${f.name}”`, apply: () => e.formSetChecked(id, on), revert: () => e.formSetChecked(id, !on) };
+      }
+      case 'radio': {
+        if (f.checked) return null;
+        const prev = [...this.pages.values()].flat().find((x) => x.kind === 'radio' && x.name === f.name && x.checked);
+        return { label: `Choose “${f.name}”`, apply: () => e.formSetChecked(id, true), revert: prev ? () => e.formSetChecked(prev.id, true) : null };
+      }
+      case 'combo':
+      case 'list': {
+        const v = String(value);
+        if (v === f.value) return null;
+        const prev = f.value;
+        return {
+          label: `Choose “${f.name}”`,
+          apply: () => e.formSetChoice(id, v),
+          revert: prev !== null && f.options.includes(prev) ? () => e.formSetChoice(id, prev) : null,
+        };
+      }
+      default:
+        throw new Error('This field can’t be changed');
+    }
   }
 
   /**

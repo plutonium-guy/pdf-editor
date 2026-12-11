@@ -130,3 +130,32 @@ test('form controls only in the Forms tab', async ({ page }) => {
   await page.getByRole('tab', { name: 'View' }).click();
   await expect(field(page, 'name')).toHaveCount(0);
 });
+
+test('flatten setting does not carry over to the next document', async ({ page }) => {
+  await openForms(page);
+  await page.getByLabel('Flatten when saving').check();
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/form.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  await page.getByRole('tab', { name: 'Forms' }).click();
+  await expect(page.getByLabel('Flatten when saving')).not.toBeChecked();
+});
+
+test('double-clicking a checkbox leaves screen and document in agreement', async ({ page }) => {
+  await openForms(page);
+  await field(page, 'agree').dblclick();
+  await page.waitForTimeout(300);
+  const shown = await field(page, 'agree').isChecked();
+  await saveAndReopen(page);
+  await page.getByRole('tab', { name: 'Forms' }).click();
+  if (shown) await expect(field(page, 'agree')).toBeChecked();
+  else await expect(field(page, 'agree')).not.toBeChecked();
+});
+
+test('⌘Z with a checkbox focused undoes its change', async ({ page }) => {
+  await openForms(page);
+  await field(page, 'agree').check();
+  await expect(undoButton(page)).toBeEnabled();
+  await expect(field(page, 'agree')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(field(page, 'agree')).not.toBeChecked();
+});

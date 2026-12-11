@@ -17,6 +17,15 @@ export interface OpenDoc {
 type Events = { docOpened: OpenDoc; docChanged: OpenDoc; docClosed: void };
 type Listener<K extends keyof Events> = (v: Events[K]) => void;
 
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file']);
+
+/** Elements whose own undo (typing) should get ⌘Z instead of the document history. */
+function isTextEntry(t: HTMLElement | null): boolean {
+  if (!t) return false;
+  if (t instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(t.type);
+  return !!t.closest('textarea, [contenteditable=true]');
+}
+
 export const MESSAGES = {
   tooLarge: 'This file is too large (max 200 MB).',
   corrupt: "Couldn't open this file — it isn't a valid PDF.",
@@ -109,7 +118,7 @@ export class App {
       }
       // Inside text fields the browser's own undo applies.
       const t = e.target as HTMLElement | null;
-      if (t?.closest('input, textarea, [contenteditable=true]')) return;
+      if (isTextEntry(t)) return;
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
         void this.undo();

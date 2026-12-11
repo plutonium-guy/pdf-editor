@@ -73,8 +73,27 @@ describe('runStructural', () => {
   it('dropped history entries free both snapshots', async () => {
     const s = setup();
     await runStructural(s.host, 'Delete page', async (e) => void (await e.deletePages([0])));
+    await s.history.undo();
     expect(s.snaps.size).toBe(2);
     s.history.clear();
     expect(s.snaps.size).toBe(0);
+  });
+
+  it('takes the "after" snapshot only when undoing', async () => {
+    const s = setup();
+    await runStructural(s.host, 'Delete page', async (e) => void (await e.deletePages([0])));
+    expect(s.snaps.size).toBe(1);
+    await s.history.undo();
+    expect(s.snaps.size).toBe(2);
+    await s.history.redo();
+    expect(s.count()).toBe(2);
+  });
+
+  it('an expired snapshot makes undo fail with expired (history drops it)', async () => {
+    const s = setup();
+    await runStructural(s.host, 'Delete page', async (e) => void (await e.deletePages([0])));
+    s.snaps.clear();
+    await expect(s.history.undo()).rejects.toMatchObject({ expired: true });
+    expect(s.history.canUndo()).toBe(false);
   });
 });

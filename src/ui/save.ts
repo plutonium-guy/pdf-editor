@@ -14,7 +14,7 @@ export async function saveDocument(app: App): Promise<void> {
   const active = document.activeElement as HTMLElement | null;
   if (active && app.root.contains(active) && active.matches('textarea, input[type=text]')) active.blur();
   let bytes: Uint8Array;
-  const flatten = saveSettings.flatten;
+  const flatten = saveSettings.flatten && doc.info.hasForm;
   try {
     const engine = await app.getEngine();
     bytes = await app.history.run(async () => {
