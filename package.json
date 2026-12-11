@@ -1,0 +1,29 @@
+{
+  "name": "pdf-editor",
+  "version": "0.1.0",
+  "description": "Private, in-browser PDF editor (PDFium + Rust WASM)",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "fetch:pdfium": "node scripts/fetch-pdfium.mjs",
+    "build:core": "scripts/build-core.sh",
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "dev": "vite --port 5321",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 5322",
+    "size": "node scripts/size-check.mjs",
+    "test": "vitest run",
+    "test:rust": "cargo test -p pdf-core",
+    "test:e2e": "playwright test",
+    "test:prod": "vite build && playwright test -c playwright.prod.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "pdf-lib": "^1.17.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

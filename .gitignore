@@ -7,3 +7,4 @@ src/engine/pkg/
 tests/fixtures/big.pdf
 test-results/
 playwright-report/
+public/engine/

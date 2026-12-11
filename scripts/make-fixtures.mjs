@@ -1,0 +1,97 @@
+// Generates deterministic test PDFs into tests/fixtures/.
+// encrypted.pdf needs `uv` (runs pypdf in a throwaway env); big.pdf is gitignored.
+import { PDFDocument, StandardFonts, PDFName, PDFNumber, PDFString, degrees } from 'pdf-lib';
+import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const out = join(root, 'tests/fixtures');
+mkdirSync(out, { recursive: true });
+const LETTER = [612, 792];
+
+async function doc() {
+  const d = await PDFDocument.create();
+  d.setCreationDate(new Date(0));
+  d.setModificationDate(new Date(0));
+  return [d, await d.embedFont(StandardFonts.Helvetica)];
+}
+async function save(d, name) {
+  writeFileSync(join(out, name), await d.save({ useObjectStreams: false }));
+  console.log('wrote', name);
+}
+
+// three-pages.pdf
+{
+  const [d, font] = await doc();
+  for (let n = 1; n <= 3; n++) {
+    const p = d.addPage(LETTER);
+    p.drawText(`Page ${n} alpha`, { x: 72, y: 700, size: 24, font });
+    if (n === 2) p.drawText('SECRET-TOKEN-42', { x: 72, y: 600, size: 18, font });
+  }
+  await save(d, 'three-pages.pdf');
+}
+
+// mixed-sizes.pdf
+{
+  const [d, font] = await doc();
+  for (const [i, size] of [[612, 792], [1190.55, 841.89], [200, 600]].entries()) {
+    const p = d.addPage(size);
+    p.drawText(`Size ${i + 1}`, { x: 20, y: size[1] - 60, size: 18, font });
+  }
+  await save(d, 'mixed-sizes.pdf');
+}
+
+// rotated.pdf
+{
+  const [d, font] = await doc();
+  const p = d.addPage(LETTER);
+  p.drawText('Rotated page', { x: 72, y: 700, size: 24, font });
+  p.setRotation(degrees(90));
+  await save(d, 'rotated.pdf');
+}
+
+// outline.pdf: Intro→p1, Body→p2 (child Detail→p3)
+{
+  const [d, font] = await doc();
+  const pages = [1, 2, 3].map((n) => {
+    const p = d.addPage(LETTER);
+    p.drawText(`Outline page ${n}`, { x: 72, y: 700, size: 24, font });
+    return p;
+  });
+  const ctx = d.context;
+  const dest = (p) => ctx.obj([p.ref, PDFName.of('XYZ'), null, null, null]);
+  const outlineRef = ctx.nextRef(), introRef = ctx.nextRef(), bodyRef = ctx.nextRef(), detailRef = ctx.nextRef();
+  ctx.assign(detailRef, ctx.obj({ Title: PDFString.of('Detail'), Parent: bodyRef, Dest: dest(pages[2]) }));
+  ctx.assign(bodyRef, ctx.obj({ Title: PDFString.of('Body'), Parent: outlineRef, Prev: introRef, Dest: dest(pages[1]), First: detailRef, Last: detailRef, Count: PDFNumber.of(1) }));
+  ctx.assign(introRef, ctx.obj({ Title: PDFString.of('Intro'), Parent: outlineRef, Next: bodyRef, Dest: dest(pages[0]) }));
+  ctx.assign(outlineRef, ctx.obj({ Type: 'Outlines', First: introRef, Last: bodyRef, Count: PDFNumber.of(3) }));
+  d.catalog.set(PDFName.of('Outlines'), outlineRef);
+  await save(d, 'outline.pdf');
+}
+
+// corrupt.pdf: truncated three-pages.pdf
+writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
+console.log('wrote corrupt.pdf');
+
+// big.pdf: 500 pages
+{
+  const [d, font] = await doc();
+  for (let n = 1; n <= 500; n++) d.addPage(LETTER).drawText(`Big page ${n}`, { x: 72, y: 700, size: 24, font });
+  await save(d, 'big.pdf');
+}
+
+// encrypted.pdf: AES-256, user+owner password "secret"
+try {
+  execFileSync('uv', ['run', '--quiet', '--no-project', '--with', 'pypdf[crypto]==5.*', 'python', '-I', '-c',
+    `import sys
+from pypdf import PdfReader, PdfWriter
+w = PdfWriter(clone_from=PdfReader(sys.argv[1]))
+w.encrypt("secret", "secret", algorithm="AES-256")
+w.write(sys.argv[2])`, join(out, 'three-pages.pdf'), join(out, 'encrypted.pdf')], { stdio: 'inherit' });
+  console.log('wrote encrypted.pdf');
+} catch (e) {
+  console.error('encrypted.pdf skipped: install uv (https://docs.astral.sh/uv/) to generate it');
+  process.exitCode = 1;
+}
