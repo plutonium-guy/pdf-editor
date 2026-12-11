@@ -5,6 +5,7 @@ import { AnnotationLayer } from './ui/annotate/layer';
 import { AnnotateTools } from './ui/annotate/tools';
 import { PropertiesPanel } from './ui/annotate/properties';
 import { Selection, SelectionLayer } from './ui/annotate/selection';
+import { SignTools } from './ui/sign/tools';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
 import { setupSave } from './ui/save';
@@ -35,8 +36,9 @@ setupSave(app);
 let store: AnnotStore | null = null;
 const annotTools = new AnnotateTools(app.ribbon);
 const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
-const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, editing);
+const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, () => app.ribbon.activeTab === 'annotate');
 const selection = new Selection();
+new SignTools(app.ribbon, viewer, () => store, annotTools, selection);
 const selectionLayer = new SelectionLayer(viewer, () => store, annotTools, selection, editing);
 const properties = new PropertiesPanel(app.rightPanel, () => store, selection, () => app.doc?.info.pageCount ?? 0, (id, page) => {
   if (!editing()) app.ribbon.select('annotate');
