@@ -8,9 +8,10 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8179", "thread_safe"] }
+pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8179", "thread_safe", "image_025"] }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

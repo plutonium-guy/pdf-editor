@@ -1,12 +1,15 @@
 //! Document logic for the PDF editor, on top of pdfium-render.
 //! Plain Rust (natively testable) plus a thin wasm-bindgen layer in `wasm`.
 
+mod annot;
 mod document;
 mod error;
 mod geom;
 mod redact;
 mod text;
+mod text_select;
 
+pub use annot::{AnnotData, AnnotInfo, AnnotKind, ImageData, Point, Rect};
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
 pub use redact::REDACT_DPI;

@@ -35,3 +35,10 @@ pub fn to_page_rect(page: &PdfPage, d: [f32; 4]) -> Result<PdfRect, PdfiumError>
         ax.value.max(bx.value),
     ))
 }
+
+/// Page-space point for a display-space point.
+pub fn to_page_point(page: &PdfPage, p: [f32; 2]) -> Result<(f32, f32), PdfiumError> {
+    let cfg = device_config(page);
+    let (x, y) = page.pixels_to_points((p[0] * PRECISION).round() as i32, (p[1] * PRECISION).round() as i32, &cfg)?;
+    Ok((x.value, y.value))
+}

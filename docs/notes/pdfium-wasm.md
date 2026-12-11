@@ -32,3 +32,21 @@ Engine total gzip ≈ 2.67 MB → ~330 KB left in the 3 MB budget for UI code.
 4. Copy the bitmap into a new `PdfPageImageObject` (`set_bitmap`) before mutating the page (bitmap borrows the page).
 5. Remove all page objects and annotations; scale image to page size, translate to crop/media box origin, add it; restore rotation; regenerate.
 - Saved size for a Letter page at 200 DPI (mostly white): well under 3 MB (test `redacted_page_stays_under_size_cap`).
+
+## Annotations (Plan 2)
+
+- pdfium-render cannot write `/NM`, so ids live in an engine-side map (`annot.rs`, one slot per
+  PDFium annotation, same order). Ids do not survive save/reopen; reopened annotations are foreign.
+- PDFium generates appearances itself (at first render) for Highlight / Underline / StrikeOut
+  (from QuadPoints, Acrobat order TL, TR, BL, BR — pdfium-render's `PdfQuadPoints::from_rect`
+  uses a different order that PDFium's generator misreads), Square and Text (note icon).
+- Rect, Ellipse, Ink, Line and Arrow are **Ink** annotations whose appearance is the appended
+  path objects (Square has no public border-width setter in pdfium-render, so Rect is Ink too).
+- Text box and Stamp are **Stamp** annotations with appended Helvetica text objects (FreeText
+  needs `/DA`, which pdfium-render cannot set). Text box `/Contents` = its text.
+- Images (signatures) are Stamp annotations with an image object. pdfium-render can only build
+  an image object from pixels on wasm through its `image_025` feature (`PdfPageImageObject::new`
+  takes a `DynamicImage`); no codecs are enabled, so the size cost is small (total 2.60 → 2.61 MB).
+  Alpha becomes an SMask, so transparent pixels stay transparent.
+- Moving a foreign annotation = `FPDFAnnot_SetRect`; PDFium refits the appearance, including
+  Ink/Stamp. Own annotations are rebuilt from their data instead (z-order moves to the top).

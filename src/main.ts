@@ -1,5 +1,11 @@
 import './styles.css';
 import { Engine } from './engine/client';
+import { AnnotStore } from './edit/annotations';
+import { AnnotationLayer } from './ui/annotate/layer';
+import { AnnotateTools } from './ui/annotate/tools';
+import { PropertiesPanel } from './ui/annotate/properties';
+import { Selection, SelectionLayer } from './ui/annotate/selection';
+import { SignTools } from './ui/sign/tools';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
 import { setupSave } from './ui/save';
@@ -26,7 +32,47 @@ search.onResults = (hits) => side.setVisible('results', hits.length > 0);
 setupViewTools(app, viewer, { onSearch: () => search.open() });
 setupSave(app);
 
+// Annotations: one store per open document; every change re-renders the pages it touched.
+let store: AnnotStore | null = null;
+const annotTools = new AnnotateTools(app.ribbon);
+const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
+const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, () => app.ribbon.activeTab === 'annotate');
+const selection = new Selection();
+new SignTools(app.ribbon, viewer, () => store, annotTools, selection);
+const selectionLayer = new SelectionLayer(viewer, () => store, annotTools, selection, editing);
+const properties = new PropertiesPanel(app.rightPanel, () => store, selection, () => app.doc?.info.pageCount ?? 0, (id, page) => {
+  if (!editing()) app.ribbon.select('annotate');
+  annotTools.setTool('select');
+  viewer.goTo(page);
+  selection.select(id);
+});
+app.ribbon.onChange(() => {
+  layer.syncCursor();
+  if (!editing()) selection.select(null);
+});
+layer.onCreated = (id, _page, tool) => {
+  if (tool !== 'note') return;
+  selection.select(id);
+  properties.focusComment();
+};
+
 app.on('docOpened', async (doc) => {
+  const engine = app.engineNow!;
+  store = new AnnotStore(engine, app.history, (pages) => {
+    viewer.refresh(pages);
+    thumbs.invalidate(pages);
+  });
+  store.onChange(() => {
+    selectionLayer.draw();
+    void properties.render();
+  });
+  selection.select(null);
+  // List annotations document-wide only after the first pages had their turn in the engine.
+  properties.allowComments(false);
+  setTimeout(() => {
+    const go = () => store && properties.allowComments(true);
+    'requestIdleCallback' in window ? requestIdleCallback(go, { timeout: 2000 }) : go();
+  }, 400);
   search.reset();
   viewer.load(doc.info.pageSizes);
   thumbs.load(doc.info.pageSizes);
@@ -37,6 +83,14 @@ app.on('docOpened', async (doc) => {
   side.setVisible('outline', outline.length > 0);
 });
 app.on('docClosed', () => {
+  store = null;
+  selection.select(null);
+  // List annotations document-wide only after the first pages had their turn in the engine.
+  properties.allowComments(false);
+  setTimeout(() => {
+    const go = () => store && properties.allowComments(true);
+    'requestIdleCallback' in window ? requestIdleCallback(go, { timeout: 2000 }) : go();
+  }, 400);
   search.reset();
   viewer.clear();
   thumbs.clear();

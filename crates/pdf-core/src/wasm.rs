@@ -1,7 +1,8 @@
 //! wasm-bindgen surface used by the engine worker. Errors are thrown as `JsError` with
 //! message `"{code}: {text}"`; the worker splits off the code.
 
-use crate::{CoreError, Document};
+use crate::{AnnotData, CoreError, Document, ImageData};
+use serde::Serialize;
 use pdfium_render::prelude::*;
 use std::sync::OnceLock;
 use wasm_bindgen::prelude::*;
@@ -14,6 +15,18 @@ fn pdfium() -> &'static Pdfium {
 
 fn js(e: CoreError) -> JsError {
     JsError::new(&format!("{}: {}", e.code(), e))
+}
+
+fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
+    Ok(v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())?)
+}
+
+/// `AnnotData` from JS, with the image (if any) passed as separate raw RGBA bytes.
+fn annot_data(data: JsValue, image: Option<Vec<u8>>, image_w: u32, image_h: u32) -> Result<AnnotData, JsError> {
+    let mut d: AnnotData =
+        serde_wasm_bindgen::from_value(data).map_err(|e| js(CoreError::Invalid(format!("bad annotation data: {e}"))))?;
+    d.image = image.map(|rgba| ImageData { width: image_w, height: image_h, rgba });
+    Ok(d)
 }
 
 #[wasm_bindgen]
@@ -84,6 +97,67 @@ impl PdfDoc {
     pub fn redact_rasterize(&mut self, index: u32, rects: Vec<f32>) -> Result<(), JsError> {
         let rects: Vec<[f32; 4]> = rects.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
         self.doc.redact_rasterize(index, &rects).map_err(js)
+    }
+
+    /// `AnnotInfo[]` for visible annotations on the page.
+    pub fn annot_list(&mut self, page: u32) -> Result<JsValue, JsError> {
+        to_js(&self.doc.annot_list(page).map_err(js)?)
+    }
+
+    /// `AnnotInfo[]` for every page, in page order.
+    pub fn annot_list_all(&mut self) -> Result<JsValue, JsError> {
+        let mut all = Vec::new();
+        for p in 0..self.doc.page_count() {
+            all.extend(self.doc.annot_list(p).map_err(js)?);
+        }
+        to_js(&all)
+    }
+
+    pub fn annot_create(
+        &mut self,
+        page: u32,
+        data: JsValue,
+        id: Option<String>,
+        image: Option<Vec<u8>>,
+        image_w: u32,
+        image_h: u32,
+    ) -> Result<String, JsError> {
+        let d = annot_data(data, image, image_w, image_h)?;
+        self.doc.annot_create(page, &d, id.as_deref()).map_err(js)
+    }
+
+    pub fn annot_update(&mut self, id: &str, data: JsValue, image: Option<Vec<u8>>, image_w: u32, image_h: u32) -> Result<(), JsError> {
+        let d = annot_data(data, image, image_w, image_h)?;
+        self.doc.annot_update(id, &d).map_err(js)
+    }
+
+    pub fn annot_delete(&mut self, id: &str) -> Result<(), JsError> {
+        self.doc.annot_delete(id).map_err(js)
+    }
+
+    pub fn annot_restore(&mut self, id: &str) -> Result<(), JsError> {
+        self.doc.annot_restore(id).map_err(js)
+    }
+
+    /// `rect` is `[x, y, w, h]` in display points.
+    pub fn annot_move(&mut self, id: &str, rect: Vec<f32>) -> Result<(), JsError> {
+        let r: [f32; 4] = rect.try_into().map_err(|_| js(CoreError::Invalid("rect needs 4 numbers".into())))?;
+        self.doc.annot_move(id, r).map_err(js)
+    }
+
+    pub fn annot_set_contents(&mut self, id: &str, text: &str) -> Result<(), JsError> {
+        self.doc.annot_set_contents(id, text).map_err(js)
+    }
+
+    /// Ids of the deleted foreign annotations that were physically removed.
+    pub fn purge_hidden(&mut self) -> Result<Vec<String>, JsError> {
+        self.doc.purge_hidden().map_err(js)
+    }
+
+    /// Flat `[x, y, w, h, ...]`, one rect per selected text line.
+    pub fn text_rects_between(&self, page: u32, fx: f32, fy: f32, tx: f32, ty: f32) -> Result<Vec<f32>, JsError> {
+        let r = self.doc.text_rects_between(page, [fx, fy], [tx, ty]).map_err(js)?;
+        Ok(r.into_iter().flatten().collect())
     }
 
     pub fn save(&self) -> Result<Vec<u8>, JsError> {

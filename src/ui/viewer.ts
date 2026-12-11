@@ -1,4 +1,5 @@
 import { RenderScheduler } from '../engine/scheduler';
+import { clientToDisplay, displayToClient, type PageFrame } from './view-geom';
 
 export type ZoomMode = number | 'fit-width' | 'fit-page' | 'auto';
 export type Layout = 'single' | 'continuous' | 'two-up';
@@ -214,24 +215,34 @@ export class Viewer {
 
   /** Client-space box of a display-space rect ([x, y, w, h] in points) on `page`. */
   pageToClient(page: number, rect: Rect): DOMRect {
-    const slotBox = this.slots[page].getBoundingClientRect();
-    const [w, h] = this.sizes[page];
-    const s = this.zoom * PX_PER_PT;
-    const cx = slotBox.left + slotBox.width / 2;
-    const cy = slotBox.top + slotBox.height / 2;
-    const rad = (this.rotation * Math.PI) / 180;
-    const [cos, sin] = [Math.round(Math.cos(rad)), Math.round(Math.sin(rad))];
+    const f = this.frame(page);
     const pts = [
-      [rect[0], rect[1]],
-      [rect[0] + rect[2], rect[1] + rect[3]],
-    ].map(([x, y]) => {
-      const lx = (x - w / 2) * s;
-      const ly = (y - h / 2) * s;
-      return [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
-    });
+      displayToClient(f, [rect[0], rect[1]]),
+      displayToClient(f, [rect[0] + rect[2], rect[1] + rect[3]]),
+    ];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     return new DOMRect(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  }
+
+  /** Display-space point (points) on `page` under a client position. */
+  clientToPage(page: number, clientX: number, clientY: number): [number, number] {
+    return clientToDisplay(this.frame(page), clientX, clientY);
+  }
+
+  /** Page size in display points. */
+  pageSize(page: number): [number, number] {
+    return this.sizes[page];
+  }
+
+  private frame(page: number): PageFrame {
+    const box = this.slots[page].getBoundingClientRect();
+    return {
+      center: [box.left + box.width / 2, box.top + box.height / 2],
+      size: this.sizes[page],
+      scale: this.zoom * PX_PER_PT,
+      rotation: this.rotation,
+    };
   }
 
   // ---------- internals ----------
@@ -315,7 +326,7 @@ export class Viewer {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (e.target !== this.el) return;
+    if (e.target !== this.el || e.defaultPrevented) return;
     const next = () => this.goTo(this.current + (this.layout === 'two-up' ? 2 : 1));
     const prev = () => this.goTo(this.current - (this.layout === 'two-up' ? 2 : 1));
     const single = this.layout === 'single';

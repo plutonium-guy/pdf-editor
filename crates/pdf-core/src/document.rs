@@ -8,6 +8,12 @@ pub const MAX_BYTES: usize = 200 * 1024 * 1024;
 /// An open PDF. Page indices are zero-based; sizes are in points as displayed (after /Rotate).
 pub struct Document<'a> {
     pub(crate) doc: PdfDocument<'a>,
+    pub(crate) annots: crate::annot::AnnotMap,
+    pub(crate) pdfium: &'a Pdfium,
+    password: Option<String>,
+    /// Set when objects were removed or replaced: PDFium still writes unreferenced objects
+    /// it created this session, so `save` must compact (reload + save) to drop them.
+    pub(crate) garbage: bool,
 }
 
 /// RGBA8 pixels, row-major, opaque.
@@ -30,7 +36,7 @@ impl<'a> Document<'a> {
         let doc = pdfium
             .load_pdf_from_byte_vec(bytes, password)
             .map_err(|e| CoreError::from_load(e, password.is_some()))?;
-        Ok(Document { doc })
+        Ok(Document { doc, annots: Default::default(), pdfium, password: password.map(str::to_string), garbage: false })
     }
 
     pub fn page_count(&self) -> u32 {
@@ -70,7 +76,14 @@ impl<'a> Document<'a> {
         Ok(Rendered { width: bmp.width() as u32, height: bmp.height() as u32, rgba: bmp.as_rgba_bytes() })
     }
 
+    /// Serialized document. After deletions/replacements the bytes are reloaded and saved
+    /// again so deleted content (e.g. a removed signature image) is not left in the file.
     pub fn save(&self) -> Result<Vec<u8>, CoreError> {
-        Ok(self.doc.save_to_bytes()?)
+        let bytes = self.doc.save_to_bytes()?;
+        if !self.garbage {
+            return Ok(bytes);
+        }
+        let copy = self.pdfium.load_pdf_from_byte_vec(bytes, self.password.as_deref())?;
+        Ok(copy.save_to_bytes()?)
     }
 }

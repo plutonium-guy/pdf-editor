@@ -13,6 +13,13 @@ also compiled to WebAssembly. Both run in a Web Worker so the UI never freezes.
 - Fast lazy rendering of large documents, thumbnails, outline, search (⌘F)
 - Zoom (fit width / fit page / 25–800%), single / continuous / two-page layouts, rotate view
 - Light and dark themes (follows the system)
+- Annotate: highlight, underline, strikeout (drag over text), freehand draw, rectangle,
+  ellipse, line, arrow, sticky note, text box, stamps — all native PDF annotations that stay
+  visible and movable in other readers
+- Select, move, resize, restyle and delete annotations; comments on any annotation, with a
+  document-wide Comments list
+- Sign: draw, type or upload a signature (saved only in this browser), initials, date stamp
+- Undo / redo for every edit (⌘Z / ⇧⌘Z); asks before discarding unsaved edits
 - Save (⌘S) downloads the edited PDF
 - Core: rasterize redaction (UI in a later stage)
 
