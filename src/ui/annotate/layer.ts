@@ -1,5 +1,6 @@
 /** Pointer handling for the drawing tools: live SVG previews in the page overlay, then commit. */
 import { DEFAULT_FAMILY } from '../../edit/fonts';
+import { NON_DRAWING } from './tools';
 import type { AnnotStore } from '../../edit/annotations';
 import type { Engine } from '../../engine/client';
 import type { AnnotData, Point, Rect } from '../../engine/protocol';
@@ -91,7 +92,7 @@ export class AnnotationLayer {
 
   /** Re-evaluates whether drawing is active (tab changes). */
   syncCursor(): void {
-    const on = this.active() && this.tools.tool !== 'select';
+    const on = this.active() && !NON_DRAWING.has(this.tools.tool);
     this.viewer.el.dataset.drawTool = on ? this.tools.tool : '';
     if (!on) this.cancel();
   }
@@ -108,7 +109,7 @@ export class AnnotationLayer {
   private down(e: PointerEvent): void {
     if (e.button !== 0 || !this.active() || !this.store()) return;
     const tool = this.tools.tool;
-    if (tool === 'select') return;
+    if (NON_DRAWING.has(tool)) return;
     const page = this.pageAt(e);
     if (page === null) return;
     e.preventDefault();

@@ -2,7 +2,7 @@
 import type { Ribbon, ToolItem } from '../ribbon';
 
 export type ToolId =
-  | 'select' | 'highlight' | 'underline' | 'strikeout' | 'ink' | 'rect' | 'ellipse'
+  | 'select' | 'edittext' | 'highlight' | 'underline' | 'strikeout' | 'ink' | 'rect' | 'ellipse'
   | 'line' | 'arrow' | 'note' | 'text' | 'stamp';
 
 export interface ToolStyle {
@@ -15,6 +15,7 @@ export interface ToolStyle {
 
 const TOOLS: { id: ToolId; label: string; icon: string; key: string }[] = [
   { id: 'select', label: 'Select', icon: 'cursor', key: 'V' },
+  { id: 'edittext', label: 'Edit text', icon: 'editText', key: 'E' },
   { id: 'highlight', label: 'Highlight', icon: 'highlight', key: 'H' },
   { id: 'underline', label: 'Underline', icon: 'underline', key: 'U' },
   { id: 'strikeout', label: 'Strikeout', icon: 'strikeout', key: 'K' },
@@ -45,6 +46,9 @@ export const STAMPS: { label: string; color: string }[] = [
 ];
 
 export const WIDTHS = [1, 2, 4, 8];
+
+/** Tools whose pointer input is handled outside the drawing layer. */
+export const NON_DRAWING = new Set<ToolId>(['select', 'edittext']);
 
 const MARKUP = new Set<ToolId>(['highlight', 'underline', 'strikeout']);
 const STROKED = new Set<ToolId>(['ink', 'rect', 'ellipse', 'line', 'arrow']);

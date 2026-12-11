@@ -8,6 +8,7 @@ export type CoreErrorCode =
   | 'page_out_of_range'
   | 'invalid'
   | 'pdfium'
+  | 'missing_glyphs'
   | 'engine_crashed';
 
 export interface EngineError {
@@ -122,6 +123,33 @@ export interface FieldInfo {
 
 export type PageSizes = [number, number][];
 
+/** A text object already in the PDF (display space). */
+export interface TextObjInfo {
+  index: number;
+  rect: Rect;
+  text: string;
+  font: string;
+  size: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  editable: boolean;
+  /** Bundled family closest to `font`. */
+  closest: string;
+}
+
+export interface TextEdit {
+  text: string;
+  size?: number;
+  color?: string;
+  fontFamily?: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+/** Opaque undo record from `textEdit`. */
+export type TextEditUndo = { readonly __textEditUndo: unique symbol } & Record<string, unknown>;
+
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'close'; docId: number }
@@ -143,6 +171,10 @@ export type Request =
   | { id: number; op: 'formSetChecked'; docId: number; fieldId: string; on: boolean }
   | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
   | { id: number; op: 'pageSizes'; docId: number }
+  | { id: number; op: 'textObjects'; docId: number; page: number }
+  | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
+  | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }
+  | { id: number; op: 'textRestore'; docId: number; undo: TextEditUndo }
   | { id: number; op: 'fontLoad'; docId: number; key: string; bytes: ArrayBuffer }
   | { id: number; op: 'redactRasterize'; docId: number; page: number; rects: Rect[] }
   | { id: number; op: 'deletePages'; docId: number; pages: number[] }

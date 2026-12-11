@@ -44,6 +44,7 @@ const P: Record<string, string> = {
   extract: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M14 3v5h5v4"/><path d="M15 18h6M18 15l3 3-3 3"/>',
   merge: '<rect x="3" y="3" width="11" height="14" rx="1.5"/><path d="M10 21h9a2 2 0 0 0 2-2V9"/><path d="M8.5 7v6M5.5 10h6"/>',
   split: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.5 15.5M14.5 14.5 20 20M8.5 8.5 12 12"/>',
+  editText: '<path d="M4 7V5h11v2"/><path d="M9.5 5v13"/><path d="M7 18h5"/><path d="m14 19 1-3 5-5 2 2-5 5z"/>',
   upload: '<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/>',
 };
 

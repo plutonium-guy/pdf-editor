@@ -3,6 +3,8 @@ import { Engine } from './engine/client';
 import { AnnotStore } from './edit/annotations';
 import { FormStore } from './edit/forms';
 import { FontLibrary } from './edit/fonts';
+import { ContentStore } from './edit/content';
+import { EditTextLayer } from './ui/annotate/edit-text';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -76,6 +78,10 @@ let forms: FormStore | null = null;
 const formsTab = new FormsTab(app, viewer, () => forms);
 
 const pagesTab = new PagesTab(app, viewer, render);
+
+// Existing content (text objects): edited in place from the Annotate tab's "Edit text" tool.
+let content: ContentStore | null = null;
+new EditTextLayer(viewer, annotTools, () => app.engineNow, () => content, fontLibrary, () => app.ribbon.activeTab === 'annotate');
 
 // Redaction: marks per open document; nothing touches the PDF until "Apply redactions".
 let redactions: RedactionMarks | null = null;
@@ -188,6 +194,11 @@ app.on('docOpened', async (doc) => {
     selectionLayer.draw();
     void properties.render();
   });
+  content = new ContentStore(engine, app.history, (pages) => {
+    viewer.refresh(pages);
+    thumbs.invalidate(pages);
+    pagesTab.invalidate(pages);
+  });
   forms = new FormStore(engine, app, (pages) => {
     viewer.refresh(pages);
     thumbs.invalidate(pages);
@@ -243,6 +254,7 @@ app.on('docChanged', async (doc) => {
 });
 app.on('docClosed', () => {
   store = null;
+  content = null;
   forms = null;
   formsTab.reset();
   pagesTab.reload();
