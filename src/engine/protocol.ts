@@ -168,6 +168,12 @@ export interface FieldCandidate {
   rect: Rect;
 }
 
+/** A recognised word and its box in display space [x, y, w, h]. */
+export interface OcrWord {
+  text: string;
+  rect: [number, number, number, number];
+}
+
 /** An image found in page content: its JPEG file, or decoded RGBA pixels. */
 export type PageImage = { kind: 'jpeg'; bytes: Uint8Array } | { kind: 'rgba'; width: number; height: number; bytes: Uint8Array };
 
@@ -219,6 +225,7 @@ export type Request =
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
   | { id: number; op: 'detectFields'; docId: number; page: number }
+  | { id: number; op: 'addTextLayer'; docId: number; page: number; words: OcrWord[] }
   | { id: number; op: 'pageText'; docId: number; page: number }
   | { id: number; op: 'pageImages'; docId: number; page: number }
   | { id: number; op: 'grayscale'; docId: number; pages: number[]; rasterize: boolean }

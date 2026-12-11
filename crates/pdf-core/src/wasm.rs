@@ -262,6 +262,13 @@ impl PdfDoc {
         self.doc.stamp_text(&items, &style).map_err(js)
     }
 
+    // --- OCR ---
+
+    pub fn add_text_layer(&mut self, page: u32, words: JsValue) -> Result<(), JsError> {
+        let w: Vec<crate::OcrWord> = serde_wasm_bindgen::from_value(words).map_err(|e| js(CoreError::Invalid(format!("bad words: {e}"))))?;
+        self.doc.add_text_layer(page, &w).map_err(js)
+    }
+
     // --- images / colour ---
 
     pub fn page_images(&self, page: u32) -> Result<JsValue, JsError> {
