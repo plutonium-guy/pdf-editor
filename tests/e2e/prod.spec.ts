@@ -109,3 +109,49 @@ test('text box works offline before its font was ever downloaded', async ({ page
   await expect(page.getByTestId('toast')).toContainText('built-in');
   await context.setOffline(false);
 });
+
+test('OCR assets: not fetched on load, cached after first use', async ({ page, context }) => {
+  const ocrRequests: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/ocr/')) ocrRequests.push(r.url());
+  });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  expect(ocrRequests).toEqual([]);
+  expect(await page.evaluate(async () => (await fetch('./ocr/eng.traineddata.gz')).ok)).toBe(true);
+  await context.setOffline(true);
+  expect(await page.evaluate(async () => (await (await fetch('./ocr/eng.traineddata.gz')).arrayBuffer()).byteLength > 1_000_000)).toBe(true);
+  await context.setOffline(false);
+});
+
+test('OCR runs under the production CSP', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  const png = await page.evaluate(async () => {
+    const c = new OffscreenCanvas(1400, 400);
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#000';
+    g.font = '72px Arial, Helvetica, sans-serif';
+    g.fillText('Invoice 2048', 100, 220);
+    return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
+  });
+  await page.setInputFiles('input[type=file]', { name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+  await page.getByRole('dialog', { name: 'Create PDF from images' }).getByRole('button', { name: 'Create PDF' }).click();
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  await page.getByRole('button', { name: 'Document tools' }).click();
+  await page.getByRole('menuitem', { name: 'Recognize text (OCR)…' }).click();
+  await page.getByRole('dialog', { name: 'Recognize text (OCR)' }).getByRole('button', { name: 'Recognize' }).click();
+  await expect(page.getByTestId('toast')).toHaveText('Recognized text on 1 page.', { timeout: 90_000 });
+  expect(errors.filter((e) => /Content Security Policy|Refused/.test(e))).toEqual([]);
+});

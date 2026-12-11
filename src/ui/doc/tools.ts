@@ -63,6 +63,7 @@ export class DocTools {
     this.add({ label: 'Compress…', run: () => this.compress() });
     this.add({ label: 'Protect with password…', when: () => !this.app.doc?.info.encrypted, run: () => this.protect() });
     this.add({ label: 'Remove password', when: () => !!this.app.doc?.info.encrypted, run: () => this.unlock() });
+    this.add({ label: 'Recognize text (OCR)…', run: () => import('./ocr-dialog').then((m) => m.recognizeText(this.app)) });
     this.add({ label: 'Export as images…', run: () => exportImages(this.app) });
     this.add({ label: 'Export as text', run: () => exportText(this.app) });
     this.add({ label: 'Extract images', run: () => this.extractImages() });
