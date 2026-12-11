@@ -75,6 +75,10 @@ export interface AnnotData {
   fill: string | null;
   text: string | null;
   fontSize: number | null;
+  /** Bundled font family for text / stamps (loaded with `fontLoad`); Helvetica otherwise. */
+  fontFamily?: string | null;
+  bold?: boolean;
+  italic?: boolean;
   /** Quarter turns clockwise applied by page rotations since it was drawn (engine-managed). */
   rotation?: number;
   /** Never returned by annotList (kept engine-side). */
@@ -139,6 +143,7 @@ export type Request =
   | { id: number; op: 'formSetChecked'; docId: number; fieldId: string; on: boolean }
   | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
   | { id: number; op: 'pageSizes'; docId: number }
+  | { id: number; op: 'fontLoad'; docId: number; key: string; bytes: ArrayBuffer }
   | { id: number; op: 'redactRasterize'; docId: number; page: number; rects: Rect[] }
   | { id: number; op: 'deletePages'; docId: number; pages: number[] }
   | { id: number; op: 'rotatePages'; docId: number; pages: number[]; turns: number }

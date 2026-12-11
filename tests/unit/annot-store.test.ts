@@ -151,4 +151,18 @@ describe('AnnotStore', () => {
     await store.list(1);
     expect(engine.calls).toEqual(['listAll']);
   });
+
+  it('patch merges into the data current when it runs (quick successive changes keep both)', async () => {
+    const { store, history } = setup();
+    const id = await store.create(0, rect([1, 1, 10, 10]));
+    await store.list(0);
+    const a = store.patch(id, { color: '#3d63ff' });
+    const b = store.patch(id, { width: 8 });
+    await Promise.all([a, b]);
+    const d = store.find(id)!.data!;
+    expect([d.color, d.width]).toEqual(['#3d63ff', 8]);
+    await history.undo();
+    expect(store.find(id)!.data!.width).toBe(2);
+    expect(store.find(id)!.data!.color).toBe('#3d63ff');
+  });
 });

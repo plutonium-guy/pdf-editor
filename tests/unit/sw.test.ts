@@ -96,4 +96,19 @@ describe('service worker', () => {
     expect(await respond(new Request(`${BASE}engine/pdfium.wasm`, { method: 'POST', body: 'x' }), c.api, `${CACHE_PREFIX}v1`, BASE, async () => new Response('net'))).toBeNull();
     expect(c.store.get(`${CACHE_PREFIX}v1`)!.size).toBe(1);
   });
+
+  it('fonts are cached at runtime, documents never', async () => {
+    const c = fakeCaches();
+    let n = 0;
+    const net = async () => {
+      n++;
+      return new Response('font');
+    };
+    const font = () => new Request(`${BASE}fonts/Lato-regular.ttf`);
+    expect(await (await respond(font(), c.api, `${CACHE_PREFIX}v1`, BASE, net))!.text()).toBe('font');
+    expect(await (await respond(font(), c.api, `${CACHE_PREFIX}v1`, BASE, net))!.text()).toBe('font');
+    expect(n).toBe(1);
+    expect(await respond(new Request(`${BASE}x.pdf`), c.api, `${CACHE_PREFIX}v1`, BASE, net)).toBeNull();
+    expect([...c.store.get(`${CACHE_PREFIX}v1`)!.keys()]).toEqual([`${BASE}fonts/Lato-regular.ttf`]);
+  });
 });

@@ -166,6 +166,10 @@ impl PdfDoc {
         self.doc.flattened_copy().map_err(js)
     }
 
+    pub fn font_load(&mut self, key: &str, bytes: Vec<u8>) -> Result<(), JsError> {
+        self.doc.font_load(key, bytes).map_err(js)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

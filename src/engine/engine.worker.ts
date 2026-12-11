@@ -33,6 +33,7 @@ interface PdfDoc {
   purge_hidden(): string[];
   text_rects_between(page: number, fx: number, fy: number, tx: number, ty: number): Float32Array;
   save_flattened(): Uint8Array;
+  font_load(key: string, bytes: Uint8Array): void;
   redact_rasterize(page: number, rects: Float32Array): void;
   form_fields(page: number): unknown;
   form_set_text(id: string, value: string): void;
@@ -195,6 +196,9 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [null, []];
     case 'redactRasterize':
       requireDoc(req.docId).redact_rasterize(req.page, new Float32Array(req.rects.flat()));
+      return [null, []];
+    case 'fontLoad':
+      requireDoc(req.docId).font_load(req.key, new Uint8Array(req.bytes));
       return [null, []];
     case 'pageSizes':
       return [sizesOf(requireDoc(req.docId)), []];

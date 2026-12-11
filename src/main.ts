@@ -2,6 +2,7 @@ import './styles.css';
 import { Engine } from './engine/client';
 import { AnnotStore } from './edit/annotations';
 import { FormStore } from './edit/forms';
+import { FontLibrary } from './edit/fonts';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -53,6 +54,7 @@ setupSave(app);
 
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;
+const fontLibrary = new FontLibrary(import.meta.env.BASE_URL + 'fonts/');
 const annotTools = new AnnotateTools(app.ribbon);
 const editing = () => app.ribbon.activeTab === 'annotate' || app.ribbon.activeTab === 'sign';
 const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.engineNow, () => app.ribbon.activeTab === 'annotate');
@@ -64,7 +66,7 @@ const properties = new PropertiesPanel(app.rightPanel, () => store, selection, (
   annotTools.setTool('select');
   viewer.goTo(page);
   selection.select(id);
-});
+}, fontLibrary);
 app.ribbon.onChange(() => {
   layer.syncCursor();
   if (!editing()) selection.select(null);
@@ -177,6 +179,11 @@ app.on('docOpened', async (doc) => {
     thumbs.invalidate(pages);
     pagesTab.invalidate(pages);
   });
+  store.prepare = async (d) => {
+    if (d.fontFamily && (d.kind === 'text' || d.kind === 'stamp')) {
+      await fontLibrary.ensure(engine, d.fontFamily, d.kind === 'stamp' || !!d.bold, !!d.italic);
+    }
+  };
   store.onChange(() => {
     selectionLayer.draw();
     void properties.render();

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const need = ['pdf_core.js', 'pdf_core_bg.wasm', 'pdfium.mjs', 'pdfium.wasm'].filter((f) => !existsSync(join(root, 'public/engine', f)));
+// Fonts (sha256-pinned; quick no-op when present).
+execSync('node scripts/fetch-fonts.mjs', { cwd: root, stdio: 'inherit' });
 if (need.length) {
   console.log(`engine assets missing (${need.join(', ')}): building them`);
   execSync('npm run fetch:pdfium && npm run build:core', { cwd: root, stdio: 'inherit' });

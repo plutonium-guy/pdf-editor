@@ -1,4 +1,5 @@
 /** Pointer handling for the drawing tools: live SVG previews in the page overlay, then commit. */
+import { DEFAULT_FAMILY } from '../../edit/fonts';
 import type { AnnotStore } from '../../edit/annotations';
 import type { Engine } from '../../engine/client';
 import type { AnnotData, Point, Rect } from '../../engine/protocol';
@@ -190,7 +191,12 @@ export class AnnotationLayer {
 
   private base(kind: AnnotData['kind']): AnnotData {
     const s = this.tools.style;
-    return { kind, rect: null, rects: [], paths: [], color: s.color, opacity: s.opacity, width: s.width, fill: s.fill, text: null, fontSize: null };
+    const textual = kind === 'text' || kind === 'stamp';
+    return {
+      kind, rect: null, rects: [], paths: [], color: s.color, opacity: s.opacity, width: s.width, fill: s.fill, text: null, fontSize: null,
+      // New text is set in an embedded font, so it looks the same in every reader.
+      ...(textual ? { fontFamily: DEFAULT_FAMILY } : {}),
+    };
   }
 
   private async up(e: PointerEvent): Promise<void> {

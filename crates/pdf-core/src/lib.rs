@@ -4,6 +4,7 @@
 mod annot;
 mod document;
 mod error;
+mod fonts;
 mod forms;
 mod geom;
 mod pages;

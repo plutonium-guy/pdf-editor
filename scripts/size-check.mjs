@@ -11,7 +11,7 @@ const SHELL_MAX = 300 * KB;
 const TOTAL_MAX = 25 * KB * KB;
 
 const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
-const files = walk(dist).filter((f) => /\.(html|js|mjs|css|wasm)$/.test(f) && !/about\//.test(f));
+const files = walk(dist).filter((f) => /\.(html|js|mjs|css|wasm|ttf)$/.test(f) && !/about\//.test(f));
 const gz = (f) => gzipSync(readFileSync(f), { level: 9 }).length;
 
 const html = readFileSync(join(dist, 'index.html'), 'utf8');

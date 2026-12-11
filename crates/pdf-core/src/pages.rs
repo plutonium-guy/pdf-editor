@@ -52,6 +52,7 @@ impl Document<'_> {
     pub fn restore_bytes(&mut self, bytes: Vec<u8>, s: &Snapshot) -> Result<(), CoreError> {
         let doc = load(self.pdfium, bytes, self.password())?;
         self.doc = doc;
+        self.fonts.reset_tokens();
         self.annots.restore_from(&s.annots);
         self.garbage = s.garbage;
         Ok(())
@@ -175,6 +176,7 @@ impl Document<'_> {
         // annotation order are unchanged, so the id map stays valid.
         let merged = self.doc.save_to_bytes()?;
         self.doc = load(self.pdfium, merged, self.password())?;
+        self.fonts.reset_tokens();
         drop(src);
         self.annots.remap_pages(|p| Some(if p >= at { p + added } else { p }));
         Ok(added)

@@ -192,6 +192,11 @@ export class Engine {
     return this.doc<void>({ op: 'redactRasterize', page, rects });
   }
 
+  /** Registers a bundled TrueType font (`"Family|style"`) with the active document. */
+  fontLoad(key: string, bytes: ArrayBuffer): Promise<void> {
+    return this.doc<void>({ op: 'fontLoad', key, bytes }, [bytes]);
+  }
+
   pageSizes(): Promise<PageSizes> {
     return this.doc<PageSizes>({ op: 'pageSizes' });
   }

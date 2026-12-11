@@ -430,3 +430,5 @@ select.form-list { padding: 0; }
 @keyframes redact-flash { 50% { background: rgba(229, 72, 77, 0.7); } }
 .viewer[data-redact=area] .page-slot { cursor: crosshair; }
 .viewer[data-redact=text] .page-slot { cursor: text; }
+.seg .style-bold { font-weight: 700; }
+.seg .style-italic { font-style: italic; font-family: Georgia, serif; }

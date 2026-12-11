@@ -70,3 +70,20 @@ test('engine assets load from content-versioned URLs', async ({ page }) => {
   expect(engineUrls.length).toBeGreaterThan(0);
   for (const u of engineUrls) expect(u).toMatch(/\/engine\/[0-9a-f]{10,}\/[^/]+$/);
 });
+
+test('fonts cached after first use', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+  const ok = await page.evaluate(async () => (await fetch('./fonts/Lato-regular.ttf')).ok);
+  expect(ok).toBe(true);
+  await context.setOffline(true);
+  const offline = await page.evaluate(async () => {
+    const r = await fetch('./fonts/Lato-regular.ttf');
+    return [r.ok, (await r.arrayBuffer()).byteLength > 1000];
+  });
+  expect(offline).toEqual([true, true]);
+  await context.setOffline(false);
+});
