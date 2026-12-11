@@ -237,8 +237,8 @@ impl PdfDoc {
     }
 
     /// Returns whether the edited document has an interactive form.
-    pub fn replace_bytes(&mut self, bytes: Vec<u8>) -> Result<bool, JsError> {
-        self.doc.replace_bytes(bytes).map_err(js)?;
+    pub fn replace_bytes(&mut self, bytes: Vec<u8>, reset: Vec<u32>) -> Result<bool, JsError> {
+        self.doc.replace_bytes_reset(bytes, &reset).map_err(js)?;
         Ok(self.doc.has_form())
     }
 

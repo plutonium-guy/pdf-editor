@@ -38,7 +38,13 @@ const TITLE: Record<FieldType, string> = {
  * Asks for the field's settings. `validate` runs on submit (e.g. duplicate names) and returns an
  * error message to show, or null to accept.
  */
-export function openFieldDialog(type: FieldType, defaultName: string, validate: (s: FieldSpec) => Promise<string | null>): Promise<FieldSpec | null> {
+export function openFieldDialog(
+  type: FieldType,
+  defaultName: string,
+  validate: (s: FieldSpec) => Promise<string | null>,
+  initial?: FieldSpec,
+): Promise<FieldSpec | null> {
+  const editing = !!initial;
   const dlg = document.createElement('dialog');
   dlg.className = 'dialog field-dialog';
   dlg.setAttribute('aria-labelledby', 'field-dlg-t');
@@ -62,13 +68,31 @@ export function openFieldDialog(type: FieldType, defaultName: string, validate: 
       <p class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn" data-v="cancel">Cancel</button>
-        <button type="submit" class="btn primary">Create field</button>
+        <button type="submit" class="btn primary">${initial ? 'Save field' : 'Create field'}</button>
       </div>
     </form>`;
-  dlg.querySelector('h2')!.textContent = TITLE[type];
+  dlg.querySelector('h2')!.textContent = editing ? TITLE[type].replace(/^New /, 'Edit ') : TITLE[type];
   const q = <T extends HTMLElement>(k: string) => dlg.querySelector<T>(`[data-k=${k}]`);
   const name = q<HTMLInputElement>('name')!;
-  name.value = defaultName;
+  name.value = initial?.name ?? defaultName;
+  if (initial) {
+    const set = (k: string, v: string | boolean | undefined) => {
+      const el = q<HTMLInputElement | HTMLTextAreaElement>(k);
+      if (!el) return;
+      if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = !!v;
+      else if (v !== undefined && v !== false) el.value = String(v);
+    };
+    set('value', initial.value);
+    set('options', initial.options?.join('\n'));
+    set('max', initial.maxLength ? String(initial.maxLength) : undefined);
+    set('comb', initial.comb);
+    set('multi', initial.multiselect);
+    set('checked', initial.checked);
+    set('required', initial.required);
+    set('readonly', initial.readOnly);
+    // A radio button's value names the button, not the group: not editable here.
+    if (type === 'radio') q<HTMLInputElement>('value')?.setAttribute('readonly', '');
+  }
   const error = dlg.querySelector<HTMLElement>('.form-error')!;
   const showError = (m: string) => {
     error.textContent = m;

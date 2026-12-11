@@ -252,8 +252,8 @@ export class Engine {
 
   /** Replaces the document with an edited copy (annotation ids kept when each page's
    * annotation order is). */
-  replaceBytes(bytes: ArrayBuffer): Promise<{ hasForm: boolean; pageSizes: PageSizes }> {
-    return this.doc({ op: 'replaceBytes', bytes }, [bytes]);
+  replaceBytes(bytes: ArrayBuffer, reset: number[] = []): Promise<{ hasForm: boolean; pageSizes: PageSizes }> {
+    return this.doc({ op: 'replaceBytes', bytes, reset }, [bytes]);
   }
 
   /** Display rect → PDF user space [x, y, w, h] (bottom-left origin). */

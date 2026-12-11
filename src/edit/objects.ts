@@ -25,7 +25,7 @@ export class ObjectEdits {
   }
 
   /** Runs `fn` on a pdf-lib copy of the document as one undoable step. */
-  async run(label: string, fn: (doc: PDFDocument, lib: PdfLib, engine: Engine) => Promise<void> | void, opts: { pagesChanged?: boolean } = {}): Promise<void> {
+  async run(label: string, fn: (doc: PDFDocument, lib: PdfLib, engine: Engine) => Promise<void> | void, opts: { pagesChanged?: boolean; resetPages?: number[] } = {}): Promise<void> {
     const doc = this.app.doc;
     if (!doc) return;
     if (doc.info.encrypted) throw new Error('This PDF is password-protected. Remove the password first to change its form fields or links.');
@@ -38,7 +38,7 @@ export class ObjectEdits {
         const pdf = await lib.PDFDocument.load(src, { updateMetadata: false });
         await fn(pdf, lib, e);
         const out = await pdf.save();
-        const r = await e.replaceBytes(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer);
+        const r = await e.replaceBytes(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer, opts.resetPages ?? []);
         if (this.app.doc) this.app.doc.info.hasForm = r.hasForm;
       },
       { pagesChanged: opts.pagesChanged ?? false, rollbackOnError: false },

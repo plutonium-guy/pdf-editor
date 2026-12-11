@@ -64,3 +64,14 @@ fn display_to_pdf_matches_page_space() {
     let r = d.display_to_pdf(0, [700.0, 72.0, 20.0, 100.0]).unwrap();
     assert!((r[0] - 72.0).abs() < 0.5 && (r[1] - 700.0).abs() < 0.5 && (r[2] - 100.0).abs() < 0.5 && (r[3] - 20.0).abs() < 0.5, "{r:?}");
 }
+
+#[test]
+fn replace_bytes_reset_forgets_reordered_pages() {
+    let mut d = open("annotated.pdf");
+    let before: Vec<String> = d.annot_list(0).unwrap().into_iter().map(|a| a.id).collect();
+    let b = d.export_bytes().unwrap();
+    d.replace_bytes_reset(b, &[0]).unwrap();
+    let after: Vec<String> = d.annot_list(0).unwrap().into_iter().map(|a| a.id).collect();
+    assert_eq!(after.len(), before.len());
+    assert!(after.iter().all(|id| !before.contains(id)), "fresh ids after a reorder");
+}

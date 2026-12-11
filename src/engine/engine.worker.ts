@@ -35,7 +35,7 @@ interface PdfDoc {
   save_flattened(): Uint8Array;
   font_load(key: string, bytes: Uint8Array): void;
   export_bytes(): Uint8Array;
-  replace_bytes(bytes: Uint8Array): boolean;
+  replace_bytes(bytes: Uint8Array, reset: Uint32Array): boolean;
   display_to_pdf(page: number, rect: Float32Array): Float32Array;
   text_objects(page: number): unknown;
   text_object_at(page: number, x: number, y: number): unknown;
@@ -243,7 +243,7 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     }
     case 'replaceBytes': {
       const doc = requireDoc(req.docId);
-      const hasForm = doc.replace_bytes(new Uint8Array(req.bytes));
+      const hasForm = doc.replace_bytes(new Uint8Array(req.bytes), new Uint32Array(req.reset));
       return [{ hasForm, pageSizes: sizesOf(doc) }, []];
     }
     case 'displayToPdf':

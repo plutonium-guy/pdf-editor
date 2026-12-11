@@ -68,6 +68,12 @@ impl Document<'_> {
     /// Replaces the document with an edited copy of itself (same password). Annotation ids stay
     /// valid as long as the editor kept each page's annotation order (appending is fine).
     pub fn replace_bytes(&mut self, bytes: Vec<u8>) -> Result<(), CoreError> {
+        self.replace_bytes_reset(bytes, &[])
+    }
+
+    /// `replace_bytes`, also forgetting the ids on `reset` pages (their annotations were
+    /// reordered, so index-based ids would point at the wrong ones).
+    pub fn replace_bytes_reset(&mut self, bytes: Vec<u8>, reset: &[u32]) -> Result<(), CoreError> {
         if bytes.len() > MAX_BYTES {
             return Err(CoreError::TooLarge);
         }
@@ -76,7 +82,7 @@ impl Document<'_> {
         self.fonts.reset_tokens();
         let pages = self.doc.pages();
         let n = pages.len() as u32;
-        self.annots.reconcile(|p| if p < n { pages.get(p as PdfPageIndex).ok().map(|pg| pg.annotations().len() as usize) } else { None });
+        self.annots.reconcile(|p| if p < n && !reset.contains(&p) { pages.get(p as PdfPageIndex).ok().map(|pg| pg.annotations().len() as usize) } else { None });
         self.garbage = true;
         Ok(())
     }

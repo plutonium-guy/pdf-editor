@@ -10,6 +10,7 @@ import type { FieldInfo } from '../../engine/protocol';
 import { icon } from '../icons';
 import { saveSettings } from '../save';
 import { FIELD_LABEL, type FieldType } from './field-dialog';
+import type { FieldEditor } from './edit';
 import { showToast } from '../toast';
 
 /** Pages either side of the current one that get controls. */
@@ -23,6 +24,16 @@ export class FormsTab {
   /** Set by main.ts: starts creating a field of a type. */
   onAddField: (type: FieldType) => void = () => {};
   private menu: HTMLElement | null = null;
+  private editor: FieldEditor | null = null;
+
+  /** Edit mode replaces the fill-in controls with movable boxes. */
+  attachEditor(editor: FieldEditor): void {
+    this.editor = editor;
+    editor.onChange(() => {
+      this.setTools();
+      this.reset();
+    });
+  }
 
   constructor(
     private app: App,
@@ -41,6 +52,7 @@ export class FormsTab {
 
   /** Store changes: refresh the values of built controls (or rebuild after invalidateAll). */
   storeChanged(pages: number[]): void {
+    void this.editor?.draw();
     if (!pages.length) return this.reset();
     for (const p of pages) void this.updateValues(p);
   }
@@ -65,13 +77,16 @@ export class FormsTab {
     return b;
   }
 
-  private toggleMenu(anchor: HTMLElement): void {
+  private toggleMenu(anchor: HTMLElement, items?: [string, () => void][]): void {
     if (this.menu) return this.closeMenu();
     const menu = document.createElement('div');
     menu.className = 'menu';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Field types');
-    for (const [type, label] of Object.entries(FIELD_LABEL) as [FieldType, string][]) {
+    const entries: [string, () => void][] =
+      items ?? (Object.entries(FIELD_LABEL) as [FieldType, string][]).map(([type, label]) => [label, () => this.onAddField(type)]);
+    menu.setAttribute('aria-label', items ? 'Tab order' : 'Field types');
+    for (const [label, act] of entries) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'menu-item';
@@ -79,7 +94,7 @@ export class FormsTab {
       item.textContent = label;
       item.addEventListener('click', () => {
         this.closeMenu();
-        this.onAddField(type);
+        act();
       });
       menu.append(item);
     }
@@ -138,7 +153,28 @@ export class FormsTab {
     box.setAttribute('aria-label', 'Flatten when saving');
     flat.title = 'Saved file gets fields and annotations as plain page content';
     box.addEventListener('change', () => (saveSettings.flatten = box.checked));
-    this.app.ribbon.setTools('forms', [{ id: 'add-field', el: this.addFieldButton() }, 'separator', { id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
+    const ed = this.editor;
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'tool with-label';
+    editBtn.innerHTML = `${icon('cursor')}<span>Edit fields</span>`;
+    editBtn.setAttribute('aria-label', 'Edit fields');
+    editBtn.setAttribute('aria-pressed', String(!!ed?.on));
+    editBtn.addEventListener('click', () => ed?.toggle());
+    const tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.className = 'tool with-label';
+    tabBtn.innerHTML = `<span>Tab order</span>`;
+    tabBtn.setAttribute('aria-label', 'Tab order');
+    tabBtn.setAttribute('aria-haspopup', 'menu');
+    tabBtn.addEventListener('click', () =>
+      this.toggleMenu(tabBtn, [
+        ['By rows', () => void ed?.tabOrder('rows')],
+        ['By columns', () => void ed?.tabOrder('columns')],
+        ['Custom…', () => void ed?.tabOrder('custom')],
+      ]),
+    );
+    this.app.ribbon.setTools('forms', [{ id: 'add-field', el: this.addFieldButton() }, { id: 'edit-fields', el: editBtn }, { id: 'tab-order', el: tabBtn }, 'separator', { id: 'highlight', el: hl }, { id: 'clear', el: clear }, 'separator', { id: 'flatten', el: flat }]);
   }
 
   private async clearForm(): Promise<void> {
@@ -153,7 +189,7 @@ export class FormsTab {
 
   /** Builds controls for pages near the current one while active; removes them otherwise. */
   private sync(): void {
-    if (!this.active || !this.app.doc?.info.hasForm) {
+    if (!this.active || !this.app.doc?.info.hasForm || this.editor?.on) {
       for (const el of this.built.values()) el.remove();
       this.built.clear();
       return;

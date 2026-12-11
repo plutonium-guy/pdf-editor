@@ -11,6 +11,7 @@ import { LinkLayer } from './ui/annotate/links';
 import { ImageTools } from './ui/annotate/images';
 import { ObjectEdits } from './edit/objects';
 import { FieldCreator } from './ui/forms/create';
+import { FieldEditor } from './ui/forms/edit';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -104,6 +105,7 @@ const formsTab = new FormsTab(app, viewer, () => forms);
 const objectEdits = new ObjectEdits(app);
 const fieldCreator = new FieldCreator(app, viewer, objectEdits);
 formsTab.onAddField = (t) => fieldCreator.start(t);
+formsTab.attachEditor(new FieldEditor(app, viewer, () => forms, objectEdits));
 
 const pagesTab = new PagesTab(app, viewer, render);
 new ImageTools(app, viewer, () => store, annotTools, selection);
