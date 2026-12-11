@@ -30,3 +30,31 @@ test('csp meta present', async ({ page }) => {
   expect(csp).toContain("'wasm-unsafe-eval'");
   expect(csp).toContain("form-action 'none'");
 });
+
+test('works offline after first load', async ({ page, context }) => {
+  await page.goto('/');
+  // wait until the service worker has precached everything and controls the page
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByTestId('dropzone')).toBeVisible();
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true', { timeout: 20_000 });
+  await context.setOffline(false);
+});
+
+test('installable manifest', async ({ page, request }) => {
+  await page.goto('/');
+  const href = await page.locator('link[rel=manifest]').getAttribute('href');
+  const m = await (await request.get(new URL(href!, page.url()).href)).json();
+  expect(m).toMatchObject({ name: 'PDF Editor', display: 'standalone', start_url: './' });
+  const sizes = m.icons.map((i: { sizes: string }) => i.sizes);
+  expect(sizes).toEqual(expect.arrayContaining(['192x192', '512x512']));
+  for (const i of m.icons) expect((await request.get(new URL(i.src, page.url()).href)).status()).toBe(200);
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  expect(csp).toContain("manifest-src 'self'");
+  expect(csp).toContain("worker-src 'self'");
+});

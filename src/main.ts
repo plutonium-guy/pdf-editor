@@ -25,6 +25,10 @@ import { setupViewTools } from './ui/view-tools';
 import { Viewer } from './ui/viewer';
 
 initTheme();
+// Offline support (production builds only; dev uses Vite's live modules).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
 // The App starts downloading and compiling the engine as it mounts (and restarts it after a crash).
 const app = new App(document.getElementById('app')!, () => Engine.create());
 const render = async (i: number, s: number) => (await app.getEngine()).render(i, s);

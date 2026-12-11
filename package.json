@@ -10,13 +10,14 @@
     "build:core": "scripts/build-core.sh",
     "fixtures": "node scripts/make-fixtures.mjs",
     "dev": "vite --port 5321",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/sw-manifest.mjs",
     "preview": "vite preview --port 5322",
     "size": "node scripts/size-check.mjs",
     "test": "vitest run",
     "test:rust": "cargo test -p pdf-core",
     "test:e2e": "playwright test",
-    "test:prod": "vite build && playwright test -c playwright.prod.config.ts"
+    "test:prod": "npm run build && playwright test -c playwright.prod.config.ts",
+    "icons": "node scripts/make-icons.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
