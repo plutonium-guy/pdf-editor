@@ -408,3 +408,14 @@ select.form-list { padding: 0; }
 .split-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
 .split-row .text-input { flex: 1; }
 .split-row .text-input.num { flex: 0 0 72px; }
+
+/* ---------- Redact ---------- */
+.panel.right[data-mode=redact] > :not(.redact-review) { display: none; }
+.redact-review { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.redact-review .panel-title { margin: 0; font-size: 14px; font-weight: 600; }
+.redact-group { display: flex; flex-direction: column; gap: 4px; }
+.redact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.redact-list li { display: flex; align-items: center; gap: 4px; }
+.redact-item { flex: 1; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--fg); cursor: pointer; font: inherit; font-size: 13px; }
+.redact-item:hover { background: var(--bg-3); }
+.tool.danger:not(:disabled) { color: var(--danger); }
