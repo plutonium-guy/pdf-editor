@@ -269,7 +269,7 @@ export class Viewer {
 
   private onScroll(): void {
     if (this.layout !== 'single' && this.slots.length) {
-      const probe = this.el.scrollTop + this.el.clientHeight * 0.3;
+      const probe = this.el.scrollTop + this.el.clientHeight * 0.5;
       let lo = 0;
       let hi = this.slots.length - 1;
       // Slots are in document order, so binary-search the first one whose bottom passes the probe.
