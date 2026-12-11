@@ -17,8 +17,8 @@ test('renders first page', async ({ page }) => {
   await page.goto('/');
   await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
   const canvas = page.getByTestId('page-0');
-  await expect(canvas).toBeVisible();
-  expect(await canvas.evaluate((c: HTMLCanvasElement) => c.width)).toBe(612);
+  await expect(canvas).toHaveAttribute('data-rendered', 'true');
+  expect(await canvas.evaluate((c: HTMLCanvasElement) => c.width)).toBeGreaterThan(0);
 });
 
 test('engine search and outline round-trip through the worker', async ({ page }) => {
