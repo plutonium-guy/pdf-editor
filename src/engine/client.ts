@@ -35,7 +35,7 @@ export class Engine {
 
   /** Starts the worker and resolves once PDFium and pdf-core are bound. */
   static create(): Promise<Engine> {
-    const base = new URL(import.meta.env.BASE_URL + 'engine/', location.href).href;
+    const base = new URL(import.meta.env.BASE_URL + __ENGINE_DIR__, location.href).href;
     const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module', name: base });
     return new Promise((resolve, reject) => {
       const onReady = (ev: MessageEvent<Response | ReadyMessage>) => {
@@ -184,6 +184,12 @@ export class Engine {
   /** Combo / list: `value` must be one of the field's options. */
   formSetChoice(id: string, value: string): Promise<void> {
     return this.doc<void>({ op: 'formSetChoice', fieldId: id, value });
+  }
+
+  /** Replaces a page with an image of itself with `rects` burned in black (irreversible
+   * once saved): no text, vectors or annotations survive on that page. */
+  redactRasterize(page: number, rects: Rect[]): Promise<void> {
+    return this.doc<void>({ op: 'redactRasterize', page, rects });
   }
 
   pageSizes(): Promise<PageSizes> {

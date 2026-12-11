@@ -88,3 +88,22 @@ fn redacted_page_stays_under_size_cap() {
     assert!(d.save().unwrap().len() < 3 * 1024 * 1024);
     assert_eq!(REDACT_DPI, 200.0);
 }
+
+#[test]
+fn redact_resets_annotation_ids_on_that_page() {
+    let mut d = open("annotated.pdf");
+    let before = d.annot_list(0).unwrap();
+    assert!(!before.is_empty());
+    let own = d
+        .annot_create(1, &pdf_core::AnnotData { rect: Some([10.0, 10.0, 20.0, 20.0]), color: "#e5484d".into(), ..pdf_core::AnnotData::new(pdf_core::AnnotKind::Rect) }, None)
+        .unwrap();
+    d.redact_rasterize(0, &[[100.0, 100.0, 50.0, 50.0]]).unwrap();
+    assert!(d.annot_list(0).unwrap().is_empty(), "annotations were burned into the image");
+    assert!(before.iter().all(|a| d.annot_delete(&a.id).is_err()), "old ids are gone");
+    assert!(d.annot_list(1).unwrap().iter().any(|a| a.id == own), "other pages keep their ids");
+    let fresh = d
+        .annot_create(0, &pdf_core::AnnotData { rect: Some([10.0, 10.0, 20.0, 20.0]), color: "#e5484d".into(), ..pdf_core::AnnotData::new(pdf_core::AnnotKind::Rect) }, None)
+        .unwrap();
+    assert_eq!(d.annot_list(0).unwrap().len(), 1);
+    assert!(before.iter().all(|a| a.id != fresh));
+}

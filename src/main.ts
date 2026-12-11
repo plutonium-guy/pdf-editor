@@ -4,6 +4,12 @@ import { AnnotStore } from './edit/annotations';
 import { FormStore } from './edit/forms';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
+import { RedactionMarks } from './edit/redactions';
+import { RedactTools } from './ui/redact/tools';
+import { RedactLayer } from './ui/redact/layer';
+import { showToast } from './ui/toast';
+import { confirmDialog } from './ui/confirm-dialog';
+import { runStructural } from './edit/structure';
 import { AnnotationLayer } from './ui/annotate/layer';
 import { AnnotateTools } from './ui/annotate/tools';
 import { PropertiesPanel } from './ui/annotate/properties';
@@ -19,6 +25,10 @@ import { setupViewTools } from './ui/view-tools';
 import { Viewer } from './ui/viewer';
 
 initTheme();
+// Offline support (production builds only; dev uses Vite's live modules).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
 // The App starts downloading and compiling the engine as it mounts (and restarts it after a crash).
 const app = new App(document.getElementById('app')!, () => Engine.create());
 const render = async (i: number, s: number) => (await app.getEngine()).render(i, s);
@@ -31,6 +41,12 @@ const side = new SidePanel({ thumbs: thumbs.el, outline: outlineEl, results: sea
 app.leftPanel.append(side.el);
 viewer.on('pageChange', (p) => thumbs.setCurrent(p));
 search.onResults = (hits) => side.setVisible('results', hits.length > 0);
+
+if ('launchQueue' in window) {
+  (window as unknown as { launchQueue: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue.setConsumer(
+    (params) => void params.files[0]?.getFile().then((f) => app.openFile(f)),
+  );
+}
 
 setupViewTools(app, viewer, { onSearch: () => search.open() });
 setupSave(app);
@@ -59,6 +75,95 @@ const formsTab = new FormsTab(app, viewer, () => forms);
 
 const pagesTab = new PagesTab(app, viewer, render);
 
+// Redaction: marks per open document; nothing touches the PDF until "Apply redactions".
+let redactions: RedactionMarks | null = null;
+const redactTools = new RedactTools(app, viewer, () => redactions);
+const redactLayer = new RedactLayer(viewer, () => redactions, redactTools, () => app.engineNow);
+app.ribbon.onChange(() => redactLayer.syncCursor());
+redactTools.onReveal = (m) => {
+  viewer.goTo(m.page);
+  redactLayer.flash(m.id);
+};
+/** True while Apply redactions (or its undo/redo) reloads the document: marks are its own. */
+let redactReload = false;
+/** Burns in every mark as one undoable step. Resolves true if applied. */
+async function applyRedactions(confirmFirst: boolean): Promise<boolean> {
+  const marks = redactions;
+  if (!marks?.count) return false;
+  if (confirmFirst) {
+    const n = marks.count;
+    const m = marks.byPage().size;
+    const ok = await confirmDialog({
+      title: `Apply ${n} redaction${n === 1 ? '' : 's'} on ${m} page${m === 1 ? '' : 's'}?`,
+      body:
+        'Marked content is permanently removed. Those pages become images, so their text can no longer be selected or searched. ' +
+        'You can undo until you save; it cannot be undone once saved.',
+      confirm: 'Apply redactions',
+      danger: true,
+    });
+    if (!ok) return false;
+  }
+  // Read the marks after the dialog: what is applied is exactly what is marked now.
+  const byPage = marks.byPage();
+  const saved = marks.list();
+  if (!saved.length) return false;
+  const host = {
+    history: app.history,
+    getEngine: () => app.getEngine(),
+    reloadDoc: (sizes: [number, number][]) => {
+      redactReload = true;
+      try {
+        app.reloadDoc(sizes);
+      } finally {
+        redactReload = false;
+      }
+    },
+  };
+  try {
+    await runStructural(
+      host,
+      'Apply redactions',
+      async (e) => {
+        for (const [page, rects] of byPage) await e.redactRasterize(page, rects);
+      },
+      { effects: { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) } },
+    );
+    return true;
+  } catch (e) {
+    showToast(`Couldn't apply redactions: ${(e as { message?: string }).message ?? e}`, 'error');
+    return false;
+  }
+}
+redactTools.onApply = () => void applyRedactions(true);
+// Saving with marks still pending would ship the content the user marked to hide.
+app.beforeSave = async () => {
+  const n = redactions?.count ?? 0;
+  if (!n) return true;
+  const choice = await confirmDialog({
+    title: `${n} redaction${n === 1 ? ' is' : 's are'} marked but not applied`,
+    body: 'Saving now keeps the marked content in the file. Apply the redactions to remove it.',
+    confirm: 'Apply and save',
+    cancel: 'Save without applying',
+    danger: true,
+  });
+  if (choice === null) return false;
+  if (choice) return applyRedactions(false);
+  return true;
+};
+redactTools.onMarkSearch = async () => {
+  const marks = redactions;
+  const q = search.query;
+  if (!marks || !q.text) {
+    search.open();
+    showToast('Type what to find, then choose “Mark search matches” again.');
+    return;
+  }
+  const result = await (await app.getEngine()).search(q.text, q.caseSensitive);
+  if (!result.hits.length) return showToast(`No matches for “${q.text}”.`);
+  await marks.addMany(result.hits.map((h) => ({ page: h.page, rects: h.rects })), 'search');
+  if (result.truncated) showToast(`Only the first ${result.hits.length} matches were marked.`);
+};
+
 layer.onCreated = (id, _page, tool) => {
   if (tool !== 'note') return;
   selection.select(id);
@@ -83,6 +188,11 @@ app.on('docOpened', async (doc) => {
   });
   forms.onChange((pages) => formsTab.storeChanged(pages));
   saveSettings.flatten = false; // a per-document choice
+  redactions = new RedactionMarks(app.history);
+  redactions.onChange(() => {
+    redactLayer.draw();
+    redactTools.sync();
+  });
   formsTab.reset();
   selection.select(null);
   // List annotations document-wide only after the first pages had their turn in the engine.
@@ -96,6 +206,7 @@ app.on('docOpened', async (doc) => {
   thumbs.load(doc.info.pageSizes);
   pagesTab.grid.setSelection([]);
   pagesTab.reload();
+  redactTools.sync();
   side.select('thumbs');
   viewer.el.focus();
   const outline = await (await app.getEngine()).outline();
@@ -112,6 +223,13 @@ app.on('docChanged', async (doc) => {
   store?.invalidateAll();
   forms?.invalidateAll();
   pagesTab.reload();
+  // Marks are tied to page positions; other page changes would misplace them.
+  if (redactions?.count && !redactReload && app.lastReloadChangedPages) {
+    redactions.replaceAll([]);
+    showToast('Redaction marks were cleared because the pages changed.');
+  }
+  redactLayer.draw();
+  redactTools.sync();
   const outline = await (await app.getEngine()).outline();
   renderOutline(outlineEl, outline, (p) => viewer.goTo(p));
   side.setVisible('outline', outline.length > 0);
@@ -121,6 +239,8 @@ app.on('docClosed', () => {
   forms = null;
   formsTab.reset();
   pagesTab.reload();
+  redactions = null;
+  redactTools.sync();
   selection.select(null);
   // List annotations document-wide only after the first pages had their turn in the engine.
   properties.allowComments(false);

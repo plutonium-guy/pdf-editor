@@ -6,8 +6,9 @@ import type { History } from './history';
 export interface StructuralHost {
   history: History;
   getEngine(): Promise<Engine>;
-  /** The document's pages changed: reload everything that shows them. */
-  reloadDoc(sizes: PageSizes): void;
+  /** The document changed underneath: reload everything that shows it. `pagesChanged` false
+   * means same pages in the same places (e.g. form values), so page-anchored UI can stay. */
+  reloadDoc(sizes: PageSizes, pagesChanged?: boolean): void;
 }
 
 /**
@@ -15,7 +16,19 @@ export interface StructuralHost {
  * document state (annotation ids stay valid). A failing op restores "before" and is not
  * recorded. The snapshots are freed when the entry leaves history (`Command.dispose`).
  */
-export async function runStructural(host: StructuralHost, label: string, op: (e: Engine) => Promise<void>): Promise<void> {
+/** UI state that belongs to the step (e.g. redaction marks cleared by Apply), run after reloads. */
+export interface StructuralEffects {
+  done(): void;
+  undone(): void;
+}
+
+export async function runStructural(
+  host: StructuralHost,
+  label: string,
+  op: (e: Engine) => Promise<void>,
+  opts: { effects?: StructuralEffects; pagesChanged?: boolean } = {},
+): Promise<void> {
+  const { effects, pagesChanged = true } = opts;
   const e = await host.getEngine();
   let before = 0;
   /** Taken lazily on the first undo: until then the document is in the "after" state. */
@@ -23,7 +36,7 @@ export async function runStructural(host: StructuralHost, label: string, op: (e:
   let applied = false;
   const restore = async (id: number) => {
     try {
-      host.reloadDoc(await e.restore(id));
+      host.reloadDoc(await e.restore(id), pagesChanged);
     } catch (err) {
       if ((err as { message?: string }).message === 'snapshot expired') {
         throw { expired: true, message: 'older page changes were discarded to save memory' };
@@ -34,21 +47,26 @@ export async function runStructural(host: StructuralHost, label: string, op: (e:
   await host.history.push({
     label,
     async do() {
-      if (applied) return restore(after);
+      if (applied) {
+        await restore(after);
+        return effects?.done();
+      }
       before = await e.snapshot();
       try {
         await op(e);
       } catch (err) {
-        host.reloadDoc(await e.restore(before));
+        host.reloadDoc(await e.restore(before), pagesChanged);
         void e.dropSnapshot(before);
         throw err;
       }
       applied = true;
-      host.reloadDoc(await e.pageSizes());
+      host.reloadDoc(await e.pageSizes(), pagesChanged);
+      effects?.done();
     },
     async undo() {
       if (!after) after = await e.snapshot();
       await restore(before);
+      effects?.undone();
     },
     dispose() {
       if (!applied) return;

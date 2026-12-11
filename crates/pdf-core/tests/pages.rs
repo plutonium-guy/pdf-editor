@@ -268,3 +268,17 @@ fn restyle_rotated_text_box_and_image_keeps_orientation() {
     let after = ink_box(&d.render(0, 1.0).unwrap(), whole, bluish);
     assert!((after.0 as i32 - before.0 as i32).abs() <= 3 && (after.1 as i32 - before.1 as i32).abs() <= 6, "restyle keeps the turned text: {before:?} vs {after:?}");
 }
+
+#[test]
+fn page_sizes_match_loaded_pages_including_rotation() {
+    for f in ["mixed-sizes.pdf", "rotated.pdf", "rotated-lines.pdf", "three-pages.pdf"] {
+        let mut d = open(f);
+        d.rotate_pages(&[0], 1).unwrap();
+        let fast = d.page_sizes().unwrap();
+        let slow: Vec<(f32, f32)> = (0..d.page_count()).map(|i| d.page_size(i).unwrap()).collect();
+        assert_eq!(fast.len(), slow.len());
+        for (a, b) in fast.iter().zip(&slow) {
+            assert_close(*a, *b);
+        }
+    }
+}

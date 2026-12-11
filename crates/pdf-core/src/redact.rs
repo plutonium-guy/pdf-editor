@@ -14,6 +14,8 @@ impl Document<'_> {
         }
         self.page(index)?; // range check
         self.garbage = true;
+        // The page's annotations are burned into the image: their ids are gone.
+        self.annots.invalidate_page(index);
 
         // 1. Flatten annotations and form widgets into page content (PDFium built-in), then
         //    reload the page so the flattened content is visible to later steps.

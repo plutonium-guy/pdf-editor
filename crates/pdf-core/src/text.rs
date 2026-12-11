@@ -54,7 +54,10 @@ impl Document<'_> {
     }
 
     pub fn page_text(&self, index: u32) -> Result<String, CoreError> {
-        Ok(self.page(index)?.text()?.all())
+        // PdfPageText::all() bounds the text by the page size *after* /Rotate, which misses
+        // text on rotated pages; bound by a rect larger than any page instead.
+        let big = PdfRect::new_from_values(-1.0e6, -1.0e6, 1.0e6, 1.0e6);
+        Ok(self.page(index)?.text()?.inside_rect(big))
     }
 
     pub fn outline(&self) -> Vec<OutlineItem> {

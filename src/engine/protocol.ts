@@ -139,6 +139,7 @@ export type Request =
   | { id: number; op: 'formSetChecked'; docId: number; fieldId: string; on: boolean }
   | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
   | { id: number; op: 'pageSizes'; docId: number }
+  | { id: number; op: 'redactRasterize'; docId: number; page: number; rects: Rect[] }
   | { id: number; op: 'deletePages'; docId: number; pages: number[] }
   | { id: number; op: 'rotatePages'; docId: number; pages: number[]; turns: number }
   | { id: number; op: 'insertBlank'; docId: number; at: number; size: [number, number] }

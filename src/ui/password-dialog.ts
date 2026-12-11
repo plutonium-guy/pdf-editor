@@ -3,7 +3,8 @@ import { icon } from './icons';
 /**
  * Asks for a password. `attempt` is called with each entry; it resolves true when the
  * password worked, false when it was wrong (dialog shows "Wrong password" and stays open).
- * Resolves true on success, false on cancel.
+ * Resolves true on success, false on cancel. Any other error from `attempt` (corrupt file,
+ * engine failure) closes the dialog and rejects with it, so the caller can say what happened.
  */
 export function askPassword(fileName: string, attempt: (pw: string) => Promise<boolean>): Promise<boolean> {
   const dlg = document.createElement('dialog');
@@ -31,10 +32,13 @@ export function askPassword(fileName: string, attempt: (pw: string) => Promise<b
   const error = dlg.querySelector<HTMLElement>('.error')!;
   const openBtn = dlg.querySelector<HTMLButtonElement>('button[type=submit]')!;
 
-  return new Promise((resolve) => {
-    const finish = (ok: boolean) => {
+  return new Promise((resolve, reject) => {
+    const close = () => {
       dlg.close();
       dlg.remove();
+    };
+    const finish = (ok: boolean) => {
+      close();
       resolve(ok);
     };
     dlg.querySelector('button[value=cancel]')!.addEventListener('click', () => finish(false));
@@ -46,7 +50,13 @@ export function askPassword(fileName: string, attempt: (pw: string) => Promise<b
       e.preventDefault();
       openBtn.disabled = true;
       error.hidden = true;
-      const ok = await attempt(input.value);
+      let ok: boolean;
+      try {
+        ok = await attempt(input.value);
+      } catch (err) {
+        close();
+        return reject(err);
+      }
       openBtn.disabled = false;
       if (ok) finish(true);
       else {

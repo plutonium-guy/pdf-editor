@@ -408,3 +408,25 @@ select.form-list { padding: 0; }
 .split-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
 .split-row .text-input { flex: 1; }
 .split-row .text-input.num { flex: 0 0 72px; }
+
+/* ---------- Redact ---------- */
+.panel.right[data-mode=redact] > :not(.redact-review) { display: none; }
+.redact-review { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.redact-review .panel-title { margin: 0; font-size: 14px; font-weight: 600; }
+.redact-group { display: flex; flex-direction: column; gap: 4px; }
+.redact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.redact-list li { display: flex; align-items: center; gap: 4px; }
+.redact-item { flex: 1; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--fg); cursor: pointer; font: inherit; font-size: 13px; }
+.redact-item:hover { background: var(--bg-3); }
+.tool.danger:not(:disabled) { color: var(--danger); }
+.redact-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.redact-mark, .redact-preview {
+  position: absolute; box-sizing: border-box; border: 1.5px solid var(--danger);
+  background: repeating-linear-gradient(-45deg, rgba(229, 72, 77, 0.28) 0 4px, rgba(229, 72, 77, 0.08) 4px 8px);
+}
+.redact-preview { z-index: 3; pointer-events: none; }
+.redact-preview-text { position: absolute; inset: 0; pointer-events: none; }
+.redact-mark.flash { animation: redact-flash 0.9s ease-out 2; }
+@keyframes redact-flash { 50% { background: rgba(229, 72, 77, 0.7); } }
+.viewer[data-redact=area] .page-slot { cursor: crosshair; }
+.viewer[data-redact=text] .page-slot { cursor: text; }

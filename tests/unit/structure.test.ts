@@ -96,4 +96,16 @@ describe('runStructural', () => {
     await expect(s.history.undo()).rejects.toMatchObject({ expired: true });
     expect(s.history.canUndo()).toBe(false);
   });
+
+  it('runs UI effects after the document reloads on do, undo and redo', async () => {
+    const s = setup();
+    const log: string[] = [];
+    s.host.reloadDoc = (sizes) => log.push(`reload ${sizes.length}`);
+    await runStructural(s.host, 'Delete page', async (e) => void (await e.deletePages([0])), {
+      effects: { done: () => log.push('done'), undone: () => log.push('undone') },
+    });
+    await s.history.undo();
+    await s.history.redo();
+    expect(log).toEqual(['reload 2', 'done', 'reload 3', 'undone', 'reload 2', 'done']);
+  });
 });

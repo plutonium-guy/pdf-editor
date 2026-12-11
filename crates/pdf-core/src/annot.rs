@@ -207,8 +207,7 @@ pub(crate) struct AnnotMap {
 }
 
 impl AnnotMap {
-    /// Forget a page's ids (its annotations changed outside this module, e.g. page edits).
-    #[allow(dead_code)]
+    /// Forget a page's ids (its annotations changed outside this module, e.g. redaction).
     pub(crate) fn invalidate_page(&mut self, page: u32) {
         self.pages.remove(&page);
     }
