@@ -10,9 +10,8 @@ import { setupViewTools } from './ui/view-tools';
 import { Viewer } from './ui/viewer';
 
 initTheme();
-// Start downloading and compiling the engine before the UI mounts.
-const enginePromise = Engine.create();
-const app = new App(document.getElementById('app')!, enginePromise);
+// The App starts downloading and compiling the engine as it mounts (and restarts it after a crash).
+const app = new App(document.getElementById('app')!, () => Engine.create());
 const render = async (i: number, s: number) => (await app.getEngine()).render(i, s);
 
 const viewer = new Viewer(app.canvasArea, render);

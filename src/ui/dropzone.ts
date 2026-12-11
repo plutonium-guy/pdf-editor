@@ -9,7 +9,7 @@ export const MAX_BYTES = 200 * 1024 * 1024;
 export function createDropzone(onFiles: (files: File[]) => void): {
   el: HTMLElement;
   input: HTMLInputElement;
-  setEngineReady(ready: boolean): void;
+  setEngineState(state: 'loading' | 'ready' | 'failed', message?: string): void;
 } {
   const el = document.createElement('section');
   el.className = 'dropzone';
@@ -20,7 +20,7 @@ export function createDropzone(onFiles: (files: File[]) => void): {
       <h1>Edit PDFs privately</h1>
       <p class="muted">Drop a PDF here, or open one from your computer.<br/>Files never leave this device.</p>
       <button class="btn primary large" type="button">${icon('open')}<span>Open file</span></button>
-      <p class="engine-status muted small" aria-live="polite">Loading engine…</p>
+      <p class="engine-status muted small" role="status">Loading engine…</p>
     </div>`;
   const input = document.createElement('input');
   input.type = 'file';
@@ -56,8 +56,13 @@ export function createDropzone(onFiles: (files: File[]) => void): {
   return {
     el,
     input,
-    setEngineReady(ready) {
-      el.querySelector<HTMLElement>('.engine-status')!.hidden = ready;
+    setEngineState(state, message) {
+      const st = el.querySelector<HTMLElement>('.engine-status')!;
+      st.hidden = state === 'ready';
+      st.textContent = state === 'failed' ? (message ?? 'The PDF engine failed to load.') : 'Loading engine…';
+      st.setAttribute('role', state === 'failed' ? 'alert' : 'status');
+      st.classList.toggle('error', state === 'failed');
+      el.querySelector<HTMLButtonElement>('.btn.primary')!.disabled = state === 'failed';
     },
   };
 }

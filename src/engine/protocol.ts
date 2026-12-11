@@ -7,7 +7,8 @@ export type CoreErrorCode =
   | 'corrupt'
   | 'page_out_of_range'
   | 'invalid'
-  | 'pdfium';
+  | 'pdfium'
+  | 'engine_crashed';
 
 export interface EngineError {
   code: CoreErrorCode;
@@ -15,6 +16,8 @@ export interface EngineError {
 }
 
 export interface DocInfo {
+  /** Engine-side handle; every other request names the document it is for. */
+  docId: number;
   pageCount: number;
   /** [width, height] in displayed points per page. */
   pageSizes: [number, number][];
@@ -27,6 +30,12 @@ export interface Hit {
   rects: [number, number, number, number][];
 }
 
+export interface SearchResult {
+  hits: Hit[];
+  /** True when the search stopped at its limit. */
+  truncated: boolean;
+}
+
 export interface OutlineItem {
   title: string;
   page: number | null;
@@ -35,14 +44,15 @@ export interface OutlineItem {
 
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
-  | { id: number; op: 'render'; index: number; scale: number }
-  | { id: number; op: 'search'; query: string; caseSensitive: boolean }
-  | { id: number; op: 'outline' }
-  | { id: number; op: 'save' };
+  | { id: number; op: 'close'; docId: number }
+  | { id: number; op: 'render'; docId: number; index: number; scale: number }
+  | { id: number; op: 'search'; docId: number; query: string; caseSensitive: boolean; limit: number }
+  | { id: number; op: 'outline'; docId: number }
+  | { id: number; op: 'save'; docId: number };
 
 export type Response =
   | { id: number; ok: true; value: unknown }
-  | { id: number; ok: false; error: EngineError };
+  | { id: number; ok: false; error: EngineError; fatal?: boolean };
 
 /** Sent once by the worker after both WASM modules are bound. */
 export type ReadyMessage = { ready: true } | { ready: false; error: string };

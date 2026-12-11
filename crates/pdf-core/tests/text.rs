@@ -61,3 +61,18 @@ fn outline_nested() {
 fn outline_absent_is_empty() {
     assert!(open("three-pages.pdf").outline().is_empty());
 }
+
+#[test]
+fn search_limited_stops_at_limit() {
+    let r = open("big.pdf").search_limited("Big page", false, 100).unwrap();
+    assert_eq!(r.hits.len(), 100);
+    assert!(r.truncated);
+    assert_eq!(r.hits[99].page, 99);
+}
+
+#[test]
+fn search_limited_not_truncated_when_under_limit() {
+    let r = open("three-pages.pdf").search_limited("alpha", false, 100).unwrap();
+    assert_eq!(r.hits.len(), 3);
+    assert!(!r.truncated);
+}

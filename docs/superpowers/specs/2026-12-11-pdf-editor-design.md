@@ -19,7 +19,7 @@ A private, fully in-browser PDF editor. Files never leave the user's machine. Th
 
 - Editing existing text runs inside the PDF (PDFium cannot do this reliably; would require MuPDF/AGPL).
 - OCR (candidate for later, as an on-demand Tesseract WASM download).
-- Password/encryption on save (PDFium support limited; investigate later). Opening password-protected PDFs **is** in scope (password param on load). *My call:* saving an edited protected file shows a warning ("Saved copy will not be password-protected") requiring explicit confirm; never silent.
+- Password/encryption on save (PDFium support limited; investigate later). Opening password-protected PDFs **is** in scope (password param on load). *Revised after review:* PDFium keeps the original password when saving, so a saved copy of a protected file stays protected with the same password (core tests `encrypted_save_keeps_password*`); no warning dialog.
 - Server, accounts, cloud storage, collaboration.
 
 ## Anti-goals

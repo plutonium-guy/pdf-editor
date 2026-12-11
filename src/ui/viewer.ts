@@ -17,6 +17,36 @@ const MAX_PIXELS = 16_000_000;
 type Events = { pageChange: number; zoomChange: number; layoutChange: Layout };
 
 /**
+ * In-flight render bookkeeping per page. Each request gets a token, so a cancelled render that
+ * settles late cannot clear the marker of a newer request for the same page.
+ */
+export class PendingRenders {
+  private tokens = new Map<number, number>();
+  private next = 1;
+  begin(page: number): number {
+    const t = this.next++;
+    this.tokens.set(page, t);
+    return t;
+  }
+  has(page: number): boolean {
+    return this.tokens.has(page);
+  }
+  drop(page: number): void {
+    this.tokens.delete(page);
+  }
+  /** Clears the marker only if `token` is still the page's latest request. */
+  finish(page: number, token: number): void {
+    if (this.tokens.get(page) === token) this.tokens.delete(page);
+  }
+  pages(): number[] {
+    return [...this.tokens.keys()];
+  }
+  clear(): void {
+    this.tokens.clear();
+  }
+}
+
+/**
  * Continuous / single / two-up page view. Page boxes are sized from page sizes up front so the
  * scrollbar is right before anything renders; only visible pages ± 1 hold bitmaps.
  */
@@ -28,7 +58,7 @@ export class Viewer {
   private canvases: HTMLCanvasElement[] = [];
   private sizes: [number, number][] = [];
   private renderedScale: number[] = [];
-  private pending = new Set<number>();
+  private pending = new PendingRenders();
   private scheduler: RenderScheduler;
   private mode: ZoomMode = 'auto';
   private zoom = 1;
@@ -337,7 +367,7 @@ export class Viewer {
     const want = new Set<number>();
     for (let i = lo; i <= hi; i++) want.add(i);
     this.scheduler.cancelAllExcept(want);
-    for (const i of [...this.pending]) if (!want.has(i)) this.pending.delete(i);
+    for (const i of this.pending.pages()) if (!want.has(i)) this.pending.drop(i);
 
     // Release bitmaps of pages that scrolled away.
     this.renderedScale.forEach((sc, i) => {
@@ -353,10 +383,10 @@ export class Viewer {
     for (const i of want) {
       const scale = this.renderScale(i);
       if (this.renderedScale[i] === scale || this.pending.has(i)) continue;
-      this.pending.add(i);
+      const token = this.pending.begin(i);
       const priority = Math.abs(i - this.current);
       void this.scheduler.request(i, scale, priority).then((bmp) => {
-        this.pending.delete(i);
+        this.pending.finish(i, token);
         if (!bmp) return;
         const c = this.canvases[i];
         if (!c || !c.isConnected) {

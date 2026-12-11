@@ -3,6 +3,16 @@ import type { Hit, OutlineItem } from '../engine/protocol';
 import { icon } from './icons';
 import type { Viewer } from './viewer';
 
+/** Typing searches automatically from this many characters; shorter queries wait for Enter. */
+export const AUTO_SEARCH_MIN = 2;
+
+/** "3 of 12", "5 of 1000+", "No results", or "" when the box is empty. */
+export function formatCount(query: string, index: number, total: number, truncated: boolean): string {
+  if (!query) return '';
+  if (!total) return 'No results';
+  return `${index + 1} of ${total}${truncated ? '+' : ''}`;
+}
+
 /**
  * ⌘F search bar over the canvas, hit highlights in page overlays, and the Results list.
  * Search runs in the worker; typing is debounced.
@@ -14,6 +24,9 @@ export class Search {
   private countEl: HTMLElement;
   private caseBtn: HTMLButtonElement;
   private hits: Hit[] = [];
+  private truncated = false;
+  /** Query the current hits belong to (Enter re-runs when the box changed). */
+  private ranQuery = '';
   private index = -1;
   private caseSensitive = false;
   private timer = 0;
@@ -45,7 +58,8 @@ export class Search {
     this.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        this.step(e.shiftKey ? -1 : 1);
+        if (this.input.value !== this.ranQuery) void this.run();
+        else this.step(e.shiftKey ? -1 : 1);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         this.close();
@@ -70,7 +84,8 @@ export class Search {
   close(): void {
     this.bar.hidden = true;
     this.input.value = '';
-    this.setHits([]);
+    this.ranQuery = '';
+    this.setHits([], false);
     this.viewer.el.focus();
   }
 
@@ -78,6 +93,8 @@ export class Search {
   reset(): void {
     this.seq++;
     this.hits = [];
+    this.truncated = false;
+    this.ranQuery = '';
     this.index = -1;
     this.hitEls = [];
     this.bar.hidden = true;
@@ -93,26 +110,38 @@ export class Search {
 
   private schedule(): void {
     clearTimeout(this.timer);
+    if (this.input.value.length < AUTO_SEARCH_MIN) {
+      if (!this.input.value) void this.run();
+      return;
+    }
     this.timer = window.setTimeout(() => void this.run(), 200);
   }
 
   private async run(): Promise<void> {
+    clearTimeout(this.timer);
     const q = this.input.value;
     const my = ++this.seq;
+    this.ranQuery = q;
     if (!q) {
-      this.setHits([]);
+      this.setHits([], false);
       return;
     }
-    const hits = await (await this.getEngine()).search(q, this.caseSensitive);
+    let result;
+    try {
+      result = await (await this.getEngine()).search(q, this.caseSensitive);
+    } catch {
+      return; // document closed or engine restarted meanwhile
+    }
     if (my !== this.seq) return; // a newer search superseded this one
-    this.setHits(hits);
-    if (hits.length) this.goto(0);
+    this.setHits(result.hits, result.truncated);
+    if (result.hits.length) this.goto(0);
   }
 
-  private setHits(hits: Hit[]): void {
+  private setHits(hits: Hit[], truncated: boolean): void {
     this.hitEls.flat().forEach((el) => el.remove());
     this.hitEls = [];
     this.hits = hits;
+    this.truncated = truncated;
     this.index = -1;
     hits.forEach((h, k) => {
       const overlay = this.viewer.overlay(h.page);
@@ -146,9 +175,7 @@ export class Search {
   }
 
   private updateCount(): void {
-    if (!this.input.value) this.countEl.textContent = '';
-    else if (!this.hits.length) this.countEl.textContent = 'No results';
-    else this.countEl.textContent = `${this.index + 1} of ${this.hits.length}`;
+    this.countEl.textContent = formatCount(this.ranQuery && this.input.value, this.index, this.hits.length, this.truncated);
   }
 
   private step(d: number): void {

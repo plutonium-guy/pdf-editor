@@ -28,9 +28,30 @@ test('engine search and outline round-trip through the worker', async ({ page })
     const { Engine } = (await import(/* @vite-ignore */ path)) as { Engine: typeof EngineT };
     const e = await Engine.create();
     const buf = await (await fetch('/tests/fixtures/outline.pdf')).arrayBuffer();
-    await e.open(buf);
-    return { hits: await e.search('outline page', false), outline: await e.outline() };
+    const info = await e.open(buf);
+    e.activate(info.docId);
+    return { hits: (await e.search('outline page', false)).hits, outline: await e.outline() };
   });
   expect(result.hits.map((h) => h.page)).toEqual([0, 1, 2]);
   expect(result.outline[1].children[0]).toEqual({ title: 'Detail', page: 2, children: [] });
+});
+
+test('engine keeps documents separate by id', async ({ page }) => {
+  await page.goto('/');
+  const r = await page.evaluate(async () => {
+    const path = '/src/engine/client.ts';
+    const { Engine } = (await import(/* @vite-ignore */ path)) as { Engine: typeof EngineT };
+    const e = await Engine.create();
+    const a = await e.open(await (await fetch('/tests/fixtures/three-pages.pdf')).arrayBuffer());
+    const b = await e.open(await (await fetch('/tests/fixtures/outline.pdf')).arrayBuffer());
+    e.activate(a.docId);
+    const ha = (await e.search('alpha')).hits.length;
+    e.activate(b.docId);
+    const hb = (await e.search('alpha')).hits.length;
+    await e.close(a.docId);
+    e.activate(a.docId);
+    const err = await e.search('alpha').then(() => null, (x) => x.code);
+    return { ha, hb, distinct: a.docId !== b.docId, err };
+  });
+  expect(r).toEqual({ ha: 3, hb: 0, distinct: true, err: 'invalid' });
 });

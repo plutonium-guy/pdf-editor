@@ -1,21 +1,12 @@
 import type { App } from './app';
-import { confirmDialog } from './confirm-dialog';
 import { showToast } from './toast';
-
-export const SAVE_UNENCRYPTED_WARNING = 'Saved copy will not be password-protected.';
 
 /** Downloads the current document as "{same name}.pdf". */
 export async function saveDocument(app: App): Promise<void> {
   const doc = app.doc;
   if (!doc) return;
-  if (doc.info.encrypted) {
-    const ok = await confirmDialog({
-      title: SAVE_UNENCRYPTED_WARNING,
-      body: 'Password protection is not kept when saving. Keep the original if you still need it protected.',
-      confirm: 'Save anyway',
-    });
-    if (!ok) return;
-  }
+  // Password-protected files are saved with their original password (PDFium keeps the
+  // security handler), so no warning is needed.
   let bytes: Uint8Array;
   try {
     bytes = await (await app.getEngine()).save();

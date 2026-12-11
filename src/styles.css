@@ -293,3 +293,5 @@ body.dragging .app[data-state='open'] .canvas-area::after {
 .aa { font-size: 12px; font-weight: 600; }
 .search-hit { position: absolute; background: rgba(255, 196, 0, 0.38); mix-blend-mode: multiply; border-radius: 2px; pointer-events: none; }
 .search-hit.current { background: rgba(255, 140, 0, 0.6); outline: 2px solid rgba(255, 120, 0, 0.9); }
+.engine-status.error { color: var(--danger); font-weight: 500; }
+.opening { color: var(--accent); font-weight: 500; }

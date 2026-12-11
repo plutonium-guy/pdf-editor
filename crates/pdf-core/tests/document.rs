@@ -88,3 +88,22 @@ fn save_round_trips() {
     assert!(bytes.starts_with(b"%PDF"));
     assert_eq!(open_bytes(bytes).page_count(), 3);
 }
+
+#[test]
+fn encrypted_save_keeps_password() {
+    let bytes = open_pw("encrypted.pdf", "secret").save().unwrap();
+    assert_eq!(open_bytes_err(bytes.clone()).code(), "password_required");
+    let d = pdf_core::Document::open(pdfium(), bytes, Some("secret")).unwrap();
+    assert_eq!(d.page_count(), 3);
+}
+
+#[test]
+fn encrypted_redacted_save_keeps_password_and_redaction() {
+    let mut d = open_pw("encrypted.pdf", "secret");
+    let r = d.search("SECRET-TOKEN-42", false).unwrap()[0].rects.clone();
+    d.redact_rasterize(1, &r).unwrap();
+    let bytes = d.save().unwrap();
+    assert_eq!(open_bytes_err(bytes.clone()).code(), "password_required");
+    let d2 = pdf_core::Document::open(pdfium(), bytes, Some("secret")).unwrap();
+    assert!(!d2.page_text(1).unwrap().contains("SECRET"));
+}

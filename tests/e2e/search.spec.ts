@@ -83,3 +83,13 @@ test('outline tab hidden when no outline', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Thumbnails' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Outline' })).toBeHidden();
 });
+
+test('one-character query waits for Enter', async ({ page }) => {
+  await open(page, 'three-pages.pdf');
+  await page.keyboard.press('ControlOrMeta+f');
+  await searchBox(page).fill('a');
+  await page.waitForTimeout(400);
+  await expect(page.locator('.search-hit')).toHaveCount(0);
+  await searchBox(page).press('Enter');
+  await expect(page.getByTestId('search-count')).toContainText('of');
+});

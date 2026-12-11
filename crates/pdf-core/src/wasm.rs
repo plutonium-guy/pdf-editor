@@ -65,10 +65,10 @@ impl PdfDoc {
         Ok(RenderedPage { width: r.width, height: r.height, rgba: r.rgba })
     }
 
-    /// `Hit[]` — `{ page, rects: [x, y, w, h][] }` in display points.
-    pub fn search(&self, query: &str, case_sensitive: bool) -> Result<JsValue, JsError> {
-        let hits = self.doc.search(query, case_sensitive).map_err(js)?;
-        Ok(serde_wasm_bindgen::to_value(&hits)?)
+    /// `{ hits: Hit[], truncated }` — Hit = `{ page, rects: [x, y, w, h][] }` in display points.
+    pub fn search(&self, query: &str, case_sensitive: bool, limit: u32) -> Result<JsValue, JsError> {
+        let r = self.doc.search_limited(query, case_sensitive, limit as usize).map_err(js)?;
+        Ok(serde_wasm_bindgen::to_value(&r)?)
     }
 
     /// `OutlineItem[]` — `{ title, page: number | null, children }`.

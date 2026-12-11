@@ -1,12 +1,21 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { DocInfo, Hit, OutlineItem, Request, Response, ReadyMessage } from './protocol';
+import type { DocInfo, EngineError, OutlineItem, Request, Response, ReadyMessage, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
+type DocRequest = Extract<DistributiveOmit<Request, 'id'>, { docId: number }>;
+
+/** Most matches a search returns; the UI shows "N+" beyond this. */
+export const SEARCH_LIMIT = 1000;
+
+const crashed = (): EngineError => ({ code: 'engine_crashed', message: 'The PDF engine stopped unexpectedly.' });
 
 export class Engine {
   private nextId = 1;
   private pending = new Map<number, Pending>();
+  private active = 0;
+  private dead = false;
+  private crashListeners: (() => void)[] = [];
 
   private constructor(private worker: Worker) {
     worker.addEventListener('message', (ev: MessageEvent<Response | ReadyMessage>) => {
@@ -16,10 +25,15 @@ export class Engine {
       if (!p) return;
       this.pending.delete(m.id);
       if (m.ok) p.resolve(m.value);
-      else p.reject(m.error);
+      else if (m.fatal) {
+        p.reject(crashed());
+        this.crash();
+      } else p.reject(m.error);
     });
+    worker.addEventListener('error', () => this.crash());
   }
 
+  /** Starts the worker and resolves once PDFium and pdf-core are bound. */
   static create(): Promise<Engine> {
     const base = new URL(import.meta.env.BASE_URL + 'engine/', location.href).href;
     const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module', name: base });
@@ -28,14 +42,41 @@ export class Engine {
         if (!('ready' in ev.data)) return;
         worker.removeEventListener('message', onReady);
         if (ev.data.ready) resolve(new Engine(worker));
-        else reject(new Error(ev.data.error));
+        else {
+          worker.terminate();
+          reject(new Error(ev.data.error));
+        }
       };
       worker.addEventListener('message', onReady);
-      worker.addEventListener('error', (e) => reject(new Error(e.message)));
+      worker.addEventListener('error', (e) => reject(new Error(e.message || 'worker failed to start')));
     });
   }
 
+  /** Wraps an already-ready worker (tests). */
+  static fromWorker(worker: Worker): Engine {
+    return new Engine(worker);
+  }
+
+  /** Called once if the worker dies; every pending and later call rejects with `engine_crashed`. */
+  onCrash(cb: () => void): void {
+    this.crashListeners.push(cb);
+  }
+
+  get crashed(): boolean {
+    return this.dead;
+  }
+
+  private crash(): void {
+    if (this.dead) return;
+    this.dead = true;
+    for (const p of this.pending.values()) p.reject(crashed());
+    this.pending.clear();
+    this.worker.terminate();
+    this.crashListeners.forEach((l) => l());
+  }
+
   private call<T>(req: DistributiveOmit<Request, 'id'>, transfer: Transferable[] = []): Promise<T> {
+    if (this.dead) return Promise.reject(crashed());
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
@@ -43,25 +84,44 @@ export class Engine {
     });
   }
 
-  /** Rejects with EngineError (see protocol.ts) on failure. */
+  /** Calls on the active document. */
+  private doc<T>(req: DistributiveOmit<DocRequest, 'docId'>, transfer: Transferable[] = []): Promise<T> {
+    return this.call<T>({ ...req, docId: this.active } as DistributiveOmit<Request, 'id'>, transfer);
+  }
+
+  /** Opens a document without making it active. Rejects with EngineError (see protocol.ts). */
   open(bytes: ArrayBuffer, password?: string): Promise<DocInfo> {
     return this.call<DocInfo>({ op: 'open', bytes, password }, [bytes]);
   }
 
-  /** scale 1.0 = 72 DPI. */
-  render(index: number, scale: number): Promise<ImageBitmap> {
-    return this.call<ImageBitmap>({ op: 'render', index, scale });
+  /** Makes `docId` the document that render/search/outline/save act on. */
+  activate(docId: number): void {
+    this.active = docId;
   }
 
-  search(query: string, caseSensitive = false): Promise<Hit[]> {
-    return this.call<Hit[]>({ op: 'search', query, caseSensitive });
+  get activeDoc(): number {
+    return this.active;
+  }
+
+  close(docId: number): Promise<void> {
+    if (this.active === docId) this.active = 0;
+    return this.call<void>({ op: 'close', docId });
+  }
+
+  /** scale 1.0 = 72 DPI. */
+  render(index: number, scale: number): Promise<ImageBitmap> {
+    return this.doc<ImageBitmap>({ op: 'render', index, scale });
+  }
+
+  search(query: string, caseSensitive = false, limit = SEARCH_LIMIT): Promise<SearchResult> {
+    return this.doc<SearchResult>({ op: 'search', query, caseSensitive, limit });
   }
 
   outline(): Promise<OutlineItem[]> {
-    return this.call<OutlineItem[]>({ op: 'outline' });
+    return this.doc<OutlineItem[]>({ op: 'outline' });
   }
 
   save(): Promise<Uint8Array> {
-    return this.call<Uint8Array>({ op: 'save' });
+    return this.doc<Uint8Array>({ op: 'save' });
   }
 }

@@ -18,7 +18,7 @@ interface PdfDoc {
   encrypted(): boolean;
   render(index: number, scale: number): RenderedPage;
   save(): Uint8Array;
-  search(query: string, caseSensitive: boolean): unknown;
+  search(query: string, caseSensitive: boolean, limit: number): unknown;
   outline(): unknown;
   free(): void;
 }
@@ -30,12 +30,23 @@ interface CoreModule {
 
 // The client passes the absolute URL of the engine asset folder as the worker name.
 const base = self.name;
+const BOOT_TIMEOUT_MS = 60_000;
 let core: CoreModule;
-let doc: PdfDoc | null = null;
+const docs = new Map<number, PdfDoc>();
+let nextDocId = 1;
 
 async function boot(): Promise<void> {
-  const pdfiumReady = new Promise<void>((resolve) => {
-    self.__PDFIUM_CONFIG__ = { locateFile: (p: string) => base + p, onRuntimeInitialized: () => resolve() };
+  const pdfiumReady = new Promise<void>((resolve, reject) => {
+    self.__PDFIUM_CONFIG__ = {
+      locateFile: (p: string) => base + p,
+      onRuntimeInitialized: () => resolve(),
+      // e.g. pdfium.wasm failed to compile
+      onAbort: (what: unknown) => reject(new Error(`PDFium failed to start: ${what}`)),
+    };
+    // Emscripten's streaming fetch has no rejection handler: a failed download surfaces only
+    // as an unhandled rejection. A timeout backs that up.
+    self.addEventListener('unhandledrejection', (e) => reject(new Error(`PDFium failed to start: ${e.reason}`)), { once: true });
+    setTimeout(() => reject(new Error('PDFium failed to start: timed out')), BOOT_TIMEOUT_MS);
   });
   const pdfiumEsm = await import(/* @vite-ignore */ base + 'pdfium.mjs');
   const pdfiumModule: unknown = pdfiumEsm.default;
@@ -48,27 +59,34 @@ async function boot(): Promise<void> {
   }
 }
 
-function requireDoc(): PdfDoc {
-  if (!doc) throw new Error('invalid: no document open');
-  return doc;
+function requireDoc(id: number): PdfDoc {
+  const d = docs.get(id);
+  if (!d) throw new Error('invalid: document is not open');
+  return d;
 }
 
 /** Returns [value, transferables]. */
 async function handle(req: Request): Promise<[unknown, Transferable[]]> {
   switch (req.op) {
     case 'open': {
-      // Open first, then swap: a failed open keeps the current document.
-      const next = core.PdfDoc.open(new Uint8Array(req.bytes), req.password);
-      doc?.free();
-      doc = next;
+      // Documents live until the client closes them, so an open that the UI abandoned
+      // (cancelled, or overtaken by a newer open) can never replace the document in use.
+      const doc = core.PdfDoc.open(new Uint8Array(req.bytes), req.password);
+      const docId = nextDocId++;
+      docs.set(docId, doc);
       const flat = doc.page_sizes();
       const pageSizes: [number, number][] = [];
       for (let i = 0; i < flat.length; i += 2) pageSizes.push([flat[i], flat[i + 1]]);
-      const info: DocInfo = { pageCount: doc.page_count(), pageSizes, encrypted: doc.encrypted() };
+      const info: DocInfo = { docId, pageCount: doc.page_count(), pageSizes, encrypted: doc.encrypted() };
       return [info, []];
     }
+    case 'close': {
+      docs.get(req.docId)?.free();
+      docs.delete(req.docId);
+      return [null, []];
+    }
     case 'render': {
-      const r = requireDoc().render(req.index, req.scale);
+      const r = requireDoc(req.docId).render(req.index, req.scale);
       const { width, height } = r;
       const rgba = r.take_rgba();
       r.free();
@@ -76,11 +94,11 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [bitmap, [bitmap]];
     }
     case 'search':
-      return [requireDoc().search(req.query, req.caseSensitive), []];
+      return [requireDoc(req.docId).search(req.query, req.caseSensitive, req.limit), []];
     case 'outline':
-      return [requireDoc().outline(), []];
+      return [requireDoc(req.docId).outline(), []];
     case 'save': {
-      const bytes = requireDoc().save();
+      const bytes = requireDoc(req.docId).save();
       return [bytes, [bytes.buffer]];
     }
   }
@@ -98,6 +116,8 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
     const [value, transfer] = await handle(req);
     self.postMessage({ id: req.id, ok: true, value } satisfies Response, transfer);
   } catch (e) {
-    self.postMessage({ id: req.id, ok: false, error: parseCoreError(e) } satisfies Response);
+    // A WebAssembly trap or Emscripten abort leaves PDFium's state unusable.
+    const fatal = e instanceof WebAssembly.RuntimeError || /\bAborted\(|unreachable/.test(String(e));
+    self.postMessage({ id: req.id, ok: false, error: parseCoreError(e), fatal } satisfies Response);
   }
 };

@@ -8,6 +8,13 @@ pub struct Hit {
     pub rects: Vec<[f32; 4]>,
 }
 
+/// Matches in document order, stopped after `limit` (then `truncated` is true).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SearchResult {
+    pub hits: Vec<Hit>,
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct OutlineItem {
     pub title: String,
@@ -18,9 +25,14 @@ pub struct OutlineItem {
 impl Document<'_> {
     /// All matches in document order; one Hit per match (a match spanning lines has several rects).
     pub fn search(&self, query: &str, case_sensitive: bool) -> Result<Vec<Hit>, CoreError> {
+        Ok(self.search_limited(query, case_sensitive, usize::MAX)?.hits)
+    }
+
+    /// Like `search`, but stops after `limit` matches so huge result sets stay cheap.
+    pub fn search_limited(&self, query: &str, case_sensitive: bool, limit: usize) -> Result<SearchResult, CoreError> {
         let mut hits = Vec::new();
         if query.is_empty() {
-            return Ok(hits);
+            return Ok(SearchResult { hits, truncated: false });
         }
         let opts = PdfSearchOptions::new().match_case(case_sensitive);
         for i in 0..self.page_count() {
@@ -32,10 +44,13 @@ impl Document<'_> {
                     .iter()
                     .map(|s| to_display_rect(&page, &s.bounds()))
                     .collect::<Result<Vec<_>, _>>()?;
+                if hits.len() == limit {
+                    return Ok(SearchResult { hits, truncated: true });
+                }
                 hits.push(Hit { page: i, rects });
             }
         }
-        Ok(hits)
+        Ok(SearchResult { hits, truncated: false })
     }
 
     pub fn page_text(&self, index: u32) -> Result<String, CoreError> {

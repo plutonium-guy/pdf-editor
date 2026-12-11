@@ -29,26 +29,15 @@ test('⌘S triggers save', async ({ page }) => {
   expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
 });
 
-test('encrypted file warns before save', async ({ page }) => {
+test('encrypted file saves with its password kept', async ({ page }) => {
   await open(page, 'encrypted.pdf');
   const pw = page.getByRole('dialog', { name: 'This PDF is password-protected' });
   await pw.getByLabel('Password').fill('secret');
   await pw.getByRole('button', { name: 'Open' }).click();
   await expect(page.getByTestId('page-count')).toHaveText('3');
-
-  await page.getByRole('button', { name: 'Save' }).click();
-  const warn = page.getByRole('dialog', { name: 'Saved copy will not be password-protected.' });
-  await expect(warn).toBeVisible();
-  let downloaded = false;
-  page.on('download', () => (downloaded = true));
-  await warn.getByRole('button', { name: 'Cancel' }).click();
-  await expect(warn).toBeHidden();
-  await page.waitForTimeout(300);
-  expect(downloaded).toBe(false);
-
-  await page.getByRole('button', { name: 'Save' }).click();
-  const { bytes } = await downloadedBytes(page, () => warn.getByRole('button', { name: 'Save anyway' }).click());
-  expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
+  const { bytes } = await downloadedBytes(page, () => page.getByRole('button', { name: 'Save' }).click());
+  await page.setInputFiles('input[type=file]', { name: 'again.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await expect(page.getByRole('dialog', { name: 'This PDF is password-protected' })).toBeVisible();
 });
 
 test('save is disabled with no document', async ({ page }) => {

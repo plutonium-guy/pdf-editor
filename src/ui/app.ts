@@ -19,6 +19,8 @@ export const MESSAGES = {
   corrupt: "Couldn't open this file — it isn't a valid PDF.",
   multiple: 'Opened first file; merge comes in Pages tab.',
   failed: "Couldn't open this file.",
+  engineFailed: 'The PDF engine failed to load. Reload the page to try again.',
+  engineCrashed: 'The PDF engine stopped unexpectedly and was restarted. Please open the file again.',
 } as const;
 
 /**
@@ -36,11 +38,15 @@ export class App {
   readonly saveButton: HTMLButtonElement;
   doc: OpenDoc | null = null;
   private engine: Engine | null = null;
+  private enginePromise!: Promise<Engine>;
   private dropzone;
+  /** Increments on every open; an open whose token is no longer current is abandoned. */
+  private openSeq = 0;
+  private openingEl: HTMLElement;
   private titleEl: HTMLElement;
   private listeners: { [K in keyof Events]?: Listener<K>[] } = {};
 
-  constructor(mount: HTMLElement, private enginePromise: Promise<Engine>) {
+  constructor(mount: HTMLElement, private createEngine: () => Promise<Engine>) {
     this.root = document.createElement('div');
     this.root.className = 'app';
     this.root.dataset.state = 'empty';
@@ -62,7 +68,7 @@ export class App {
         <section class="canvas-area" aria-label="Document"></section>
         <aside class="panel right" aria-label="Properties"><div class="panel-empty muted small">Select a tool or annotation to see its settings.</div></aside>
       </main>
-      <footer class="statusbar"><div class="status-left"></div><div class="status-right"></div></footer>`;
+      <footer class="statusbar"><div class="status-left"></div><div class="status-right"><span class="opening" data-testid="opening" role="status" hidden>Opening…</span></div></footer>`;
     this.root.querySelector('.tabs-slot')!.replaceWith(this.ribbon.tabsEl);
     this.root.querySelector('.toolbar-slot')!.replaceWith(this.ribbon.toolbarEl);
     this.leftPanel = this.root.querySelector('.panel.left')!;
@@ -72,6 +78,7 @@ export class App {
     this.statusRight = this.root.querySelector('.status-right')!;
     this.titleEl = this.root.querySelector('[data-testid=doc-title]')!;
     this.saveButton = this.root.querySelector('[data-action=save]')!;
+    this.openingEl = this.root.querySelector('[data-testid=opening]')!;
 
     this.dropzone = createDropzone((files) => this.openFiles(files));
     this.canvasArea.append(this.dropzone.el);
@@ -84,12 +91,24 @@ export class App {
     });
     mount.append(this.root);
 
-    enginePromise.then(
+    this.startEngine();
+  }
+
+  private startEngine(): void {
+    this.engine = null;
+    this.dropzone.setEngineState('loading');
+    this.enginePromise = this.createEngine();
+    this.enginePromise.then(
       (e) => {
         this.engine = e;
-        this.dropzone.setEngineReady(true);
+        this.dropzone.setEngineState('ready');
+        e.onCrash(() => {
+          if (this.doc) this.closeDoc();
+          showToast(MESSAGES.engineCrashed, 'error');
+          this.startEngine();
+        });
       },
-      (err) => showToast(`The PDF engine failed to load: ${err}`, 'error'),
+      () => this.dropzone.setEngineState('failed', MESSAGES.engineFailed),
     );
   }
 
@@ -105,6 +124,11 @@ export class App {
     return this.engine ?? (await this.enginePromise);
   }
 
+  /** The engine if it is loaded (synchronous, for render callbacks). */
+  get engineNow(): Engine | null {
+    return this.engine;
+  }
+
   private openFiles(files: File[]): void {
     const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
     const first = pdfs[0] ?? files[0];
@@ -113,43 +137,75 @@ export class App {
     });
   }
 
-  /** Opens a file, replacing any open document. Resolves true if it opened. */
+  /**
+   * Opens a file, replacing the open document only if this is still the latest open when it
+   * finishes. Resolves true if it opened.
+   */
   async openFile(file: File): Promise<boolean> {
     if (file.size > MAX_BYTES) {
       showToast(MESSAGES.tooLarge, 'error');
       return false;
     }
-    const engine = await this.getEngine();
-    let info: DocInfo;
+    const token = ++this.openSeq;
+    let cancelled = false;
+    const stale = () => cancelled || token !== this.openSeq;
+    this.openingEl.hidden = false;
     try {
-      info = await engine.open(await file.arrayBuffer());
-    } catch (e) {
-      const err = e as EngineError;
-      if (err.code !== 'password_required') {
-        showToast(err.code === 'corrupt' ? MESSAGES.corrupt : err.code === 'too_large' ? MESSAGES.tooLarge : MESSAGES.failed, 'error');
-        return false;
-      }
-      let opened: DocInfo | null = null;
-      const ok = await askPassword(file.name, async (pw) => {
-        try {
-          opened = await engine.open(await file.arrayBuffer(), pw);
-          return true;
-        } catch (e2) {
-          if ((e2 as EngineError).code === 'wrong_password') return false;
-          throw e2;
+      const engine = await this.getEngine();
+      /** Opens with the engine; discards the result if this open was abandoned meanwhile. */
+      const tryOpen = async (pw?: string): Promise<DocInfo | null> => {
+        const bytes = await file.arrayBuffer();
+        if (stale()) return null;
+        const info = await engine.open(bytes, pw);
+        if (stale()) {
+          void engine.close(info.docId);
+          return null;
         }
-      });
-      if (!ok || !opened) return false; // the previous document (if any) stays open
-      info = opened;
+        return info;
+      };
+      let info: DocInfo | null;
+      try {
+        info = await tryOpen();
+      } catch (e) {
+        const err = e as EngineError;
+        if (stale()) return false;
+        if (err.code !== 'password_required') {
+          const msg = err.code === 'corrupt' ? MESSAGES.corrupt : err.code === 'too_large' ? MESSAGES.tooLarge : MESSAGES.failed;
+          showToast(msg, 'error');
+          return false;
+        }
+        this.openingEl.hidden = true;
+        info = null;
+        const ok = await askPassword(file.name, async (pw) => {
+          try {
+            info = await tryOpen(pw);
+            return true;
+          } catch (e2) {
+            if ((e2 as EngineError).code === 'wrong_password') return false;
+            throw e2;
+          }
+        });
+        if (!ok) cancelled = true; // an attempt still in flight will see this and discard its result
+      }
+      if (!info || stale()) return false;
+      this.adopt(engine, file.name, info);
+      return true;
+    } finally {
+      if (token === this.openSeq) this.openingEl.hidden = true;
     }
-    this.doc = { name: file.name, info };
-    this.titleEl.textContent = file.name;
-    this.titleEl.title = file.name;
-    document.title = `${file.name} — PDF Editor`;
+  }
+
+  private adopt(engine: Engine, name: string, info: DocInfo): void {
+    const previous = this.doc?.info.docId;
+    engine.activate(info.docId);
+    if (previous !== undefined && previous !== info.docId) void engine.close(previous);
+    this.doc = { name, info };
+    this.titleEl.textContent = name;
+    this.titleEl.title = name;
+    document.title = `${name} — PDF Editor`;
     this.root.dataset.state = 'open';
     this.saveButton.disabled = false;
     this.emit('docOpened', this.doc);
-    return true;
   }
 
   /** Hook for unsaved-changes tracking (edits arrive in later plans). */

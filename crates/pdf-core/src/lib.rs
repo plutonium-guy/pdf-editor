@@ -10,7 +10,7 @@ mod text;
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
 pub use redact::REDACT_DPI;
-pub use text::{Hit, OutlineItem};
+pub use text::{Hit, OutlineItem, SearchResult};
 
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
