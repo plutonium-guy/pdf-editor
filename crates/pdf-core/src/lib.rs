@@ -15,7 +15,7 @@ mod text;
 mod text_select;
 
 pub use annot::{AnnotData, AnnotInfo, AnnotKind, ImageData, Point, Rect};
-pub use content::{ImageObjInfo, ReplaceResult, TextEdit, TextEditUndo, TextObjInfo};
+pub use content::{ImageObjInfo, ReplaceResult, TextEdit, TextObjInfo};
 pub use document::{Document, Rendered, MAX_BYTES};
 pub use error::CoreError;
 pub use links::{LinkInfo, LinkTarget};

@@ -197,6 +197,27 @@ console.log('wrote photo.png');
   await save(d, 'links.pdf');
 }
 
+// real-text.pdf: text the way real generators write it — TJ-kerned words without space
+// characters, word/char spacing and horizontal scaling, a line rotated in the content, and an
+// invisible OCR-style layer (Tr 3).
+{
+  const [d, font] = await doc();
+  const p = d.addPage(LETTER);
+  const name = p.node.newFontDictionary('F1', font.ref);
+  const raw = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const ops = raw(`
+    BT /${name} 18 Tf 1 0 0 1 72 700 Tm [(Hello) -333 (world) -333 (of) -333 (science.)] TJ ET
+    BT /${name} 14 Tf 10 Tw 1 0 0 1 72 650 Tm (Justified words here) Tj ET
+    BT /${name} 14 Tf 150 Tz 2 Tc 1 0 0 1 72 610 Tm (Wide spaced) Tj ET
+    BT /${name} 16 Tf 0 1 -1 0 500 300 Tm (Rotated line) Tj ET
+    BT 3 Tr /${name} 12 Tf 1 0 0 1 72 400 Tm (Invisible OCR layer) Tj ET
+    BT 0 Tr /${name} 14 Tf 0 Tw 100 Tz 0 Tc 1 0 0 1 72 360 Tm (Plain editable line) Tj ET
+  `);
+  const stream = d.context.flateStream(ops);
+  p.node.set(PDFName.of('Contents'), d.context.register(stream));
+  await save(d, 'real-text.pdf');
+}
+
 // corrupt.pdf: truncated three-pages.pdf
 writeFileSync(join(out, 'corrupt.pdf'), readFileSync(join(out, 'three-pages.pdf')).subarray(0, 500));
 console.log('wrote corrupt.pdf');

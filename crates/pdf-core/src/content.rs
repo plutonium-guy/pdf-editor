@@ -43,17 +43,6 @@ pub struct TextEdit {
     pub italic: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TextEditUndo {
-    pub page: u32,
-    pub index: u32,
-    old_text: String,
-    old_unscaled: f32,
-    old_color: [u8; 4],
-    appended: Option<u32>,
-}
-
 /// Windows-1252 characters a non-embedded simple font (e.g. Helvetica) can show.
 const WIN_ANSI_EXTRA: &str = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
 
@@ -84,11 +73,13 @@ fn info(page: &PdfPage, index: usize, t: &PdfPageTextObject, obj: &PdfPageObject
     let name = strip_subset(&font.name()).to_string();
     let lname = name.to_lowercase();
     let text = t.text();
+    // Invisible text (Tr 3) is an OCR layer under a scanned image: not something to edit.
+    let visible = !matches!(t.render_mode(), PdfPageTextRenderMode::Invisible);
     Ok(TextObjInfo {
         index: index as u32,
         rect: to_display_rect(page, &obj.bounds()?.to_rect())?,
-        editable: !text.trim().is_empty(),
-        size: t.scaled_font_size().value,
+        editable: visible && !text.trim().is_empty(),
+        size: t.unscaled_font_size().value * text_scale(t),
         color: hex(obj.fill_color()?),
         bold: matches!(
             font.weight(),
@@ -101,6 +92,26 @@ fn info(page: &PdfPage, index: usize, t: &PdfPageTextObject, obj: &PdfPageObject
         font: name,
         text,
     })
+}
+
+/// How much the object's matrix scales its font vertically (rotation-safe).
+fn text_scale(t: &PdfPageTextObject) -> f32 {
+    t.matrix().map(|m| m.c().hypot(m.d())).unwrap_or(1.0).max(0.001)
+}
+
+/// Characters of `wanted` that came back fewer times than written (space included).
+fn lost_chars(wanted: &str, back: &str) -> String {
+    let mut out = String::new();
+    for c in wanted.chars() {
+        if out.contains(c) {
+            continue;
+        }
+        let n = |s: &str| s.chars().filter(|&x| x == c || (c == ' ' && x == '\u{a0}')).count();
+        if n(back) < n(wanted) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn parse_hex(s: &str) -> Result<PdfColor, CoreError> {
@@ -169,14 +180,34 @@ impl Document<'_> {
         missing
     }
 
-    /// Edits text object `index` on `page`; returns what `text_restore` needs to undo it.
-    pub fn text_edit(&mut self, page: u32, index: u32, e: &TextEdit) -> Result<TextEditUndo, CoreError> {
-        // Decide the target font first (font_token needs &mut self, before borrowing the page).
-        let current = self
-            .text_objects(page)?
-            .into_iter()
-            .find(|o| o.index == index)
-            .ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
+    /// Edits text object `index` on `page`. Either the edit applies cleanly — the text reads
+    /// back exactly and no other line on the page moved — or the page is restored byte for byte
+    /// and an error says why (`missing_glyphs` with the characters, or `layout_changed`).
+    /// Undo is the caller's snapshot: PDF text can't always be re-encoded losslessly.
+    pub fn text_edit(&mut self, page: u32, index: u32, e: &TextEdit) -> Result<(), CoreError> {
+        let backup = self.doc.save_to_bytes()?;
+        let result = self.text_edit_checked(page, index, e);
+        if result.is_err() {
+            self.reload_from(backup)?;
+        }
+        result
+    }
+
+    /// Reloads the document from `bytes` (same password). Annotation ids are unaffected:
+    /// text edits never touch annotations.
+    fn reload_from(&mut self, bytes: Vec<u8>) -> Result<(), CoreError> {
+        self.doc = crate::document::load(self.pdfium, bytes, self.password())?;
+        self.fonts.reset_tokens();
+        Ok(())
+    }
+
+    fn text_edit_checked(&mut self, page: u32, index: u32, e: &TextEdit) -> Result<(), CoreError> {
+        let objects = self.text_objects(page)?;
+        let current = objects.iter().find(|o| o.index == index).cloned().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
+        if !current.editable {
+            return Err(CoreError::Invalid("this text can't be edited".into()));
+        }
+        let layout: Vec<(u32, Rect)> = objects.iter().filter(|o| o.index != index && !o.text.is_empty()).map(|o| (o.index, o.rect)).collect();
         let style_change = e.bold.is_some_and(|b| b != current.bold) || e.italic.is_some_and(|i| i != current.italic);
         let family = e.font_family.clone().or_else(|| style_change.then(|| current.closest.clone()));
         let token = match &family {
@@ -189,18 +220,16 @@ impl Document<'_> {
         let color = e.color.as_deref().map(parse_hex).transpose()?;
 
         let mut p = load_page(&self.doc, page)?;
-        let (old_text, old_unscaled, scale, fill, matrix, missing) = {
+        let (unscaled, scale, fill, matrix, mode, missing) = {
             let obj = p.objects().get(index as PdfPageObjectIndex)?;
             let t = obj.as_text_object().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
-            let unscaled = t.unscaled_font_size().value;
             let missing = if token.is_none() { self.missing_glyphs(&p, &t.font(), &e.text) } else { String::new() };
-            (t.text(), unscaled, t.scaled_font_size().value / unscaled.max(0.001), t.fill_color()?, t.matrix()?, missing)
+            (t.unscaled_font_size().value, text_scale(t), t.fill_color()?, t.matrix()?, t.render_mode(), missing)
         };
         if !missing.is_empty() {
             return Err(CoreError::MissingGlyphs(missing));
         }
-        let undo_color = [fill.red(), fill.green(), fill.blue(), fill.alpha()];
-        let new_unscaled = e.size.map(|s| s / scale).unwrap_or(old_unscaled);
+        let new_unscaled = e.size.map(|s| s / scale).unwrap_or(unscaled);
         let set = |p: &PdfPage, text: &str, size: f32, c: PdfColor| -> Result<(), CoreError> {
             let mut o = p.objects().get(index as PdfPageObjectIndex)?;
             let t = o.as_text_object_mut().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
@@ -209,58 +238,40 @@ impl Document<'_> {
             t.set_fill_color(c)?;
             Ok(())
         };
-
-        match token {
+        let check_index = match token {
             None => {
                 set(&p, &e.text, new_unscaled, color.unwrap_or(fill))?;
-                p.regenerate_content()?;
-                drop(p);
-                // Safety net: the font must give back what we wrote.
-                let back = {
-                    let p = load_page(&self.doc, page)?;
-                    let o = p.objects().get(index as PdfPageObjectIndex)?;
-                    o.as_text_object().map(|t| t.text()).unwrap_or_default()
-                };
-                if norm(&back) != norm(&e.text) {
-                    let mut p = load_page(&self.doc, page)?;
-                    set(&p, &old_text, old_unscaled, fill)?;
-                    p.regenerate_content()?;
-                    let missing: String = e.text.chars().filter(|c| !c.is_whitespace() && !back.contains(*c)).collect();
-                    return Err(CoreError::MissingGlyphs(if missing.is_empty() { e.text.clone() } else { missing }));
-                }
-                Ok(TextEditUndo { page, index, old_text, old_unscaled, old_color: undo_color, appended: None })
+                index
             }
             Some(token) => {
                 let mut n = PdfPageTextObject::new(&self.doc, &e.text, token, PdfPoints::new(new_unscaled))?;
                 n.apply_matrix(matrix)?;
                 n.set_fill_color(color.unwrap_or(fill))?;
-                set(&p, "", old_unscaled, fill)?;
+                n.set_render_mode(mode)?;
+                set(&p, "", unscaled, fill)?;
                 p.objects_mut().add_text_object(n)?;
-                let appended = (p.objects().len() - 1) as u32;
-                p.regenerate_content()?;
-                Ok(TextEditUndo { page, index, old_text, old_unscaled, old_color: undo_color, appended: Some(appended) })
+                (p.objects().len() - 1) as u32
             }
-        }
-    }
-
-    /// Exactly undoes a `text_edit`.
-    pub fn text_restore(&mut self, u: &TextEditUndo) -> Result<(), CoreError> {
-        let mut p = load_page(&self.doc, u.page)?;
-        {
-            if let Some(a) = u.appended {
-                let mut o = p.objects().get(a as PdfPageObjectIndex)?;
-                if let Some(t) = o.as_text_object_mut() {
-                    t.set_text("")?;
-                }
-            }
-            let mut o = p.objects().get(u.index as PdfPageObjectIndex)?;
-            let t = o.as_text_object_mut().ok_or_else(|| CoreError::Invalid("not a text object".into()))?;
-            t.set_text(&u.old_text)?;
-            t.set_unscaled_font_size(PdfPoints::new(u.old_unscaled))?;
-            let [r, g, b, a] = u.old_color;
-            t.set_fill_color(PdfColor::new(r, g, b, a))?;
-        }
+        };
         p.regenerate_content()?;
+        drop(p);
+
+        // 1. The text must read back as written (a font without a glyph — even a space — fails).
+        let after = self.text_objects(page)?;
+        let back = after.iter().find(|o| o.index == check_index).map(|o| o.text.clone()).unwrap_or_default();
+        if norm(&back) != norm(&e.text) {
+            let lost = lost_chars(&e.text, &back);
+            return Err(CoreError::MissingGlyphs(if lost.is_empty() { " ".into() } else { lost }));
+        }
+        // 2. Nothing else may move: PDFium rewrites the whole content stream and drops spacing
+        //    operators (Tc/Tw/Tz) and kerning some generators rely on.
+        let moved = layout.iter().any(|(i, r)| match after.iter().find(|o| o.index == *i) {
+            Some(o) => r.iter().zip(o.rect).any(|(a, b)| (a - b).abs() > 0.6),
+            None => true,
+        });
+        if moved {
+            return Err(CoreError::LayoutChanged);
+        }
         Ok(())
     }
 }
@@ -272,8 +283,8 @@ pub struct ReplaceResult {
     pub replaced: u32,
     /// Occurrences left alone because no font could show the replacement.
     pub missing: u32,
-    /// Undo records, in the order applied (restore in reverse).
-    pub undos: Vec<TextEditUndo>,
+    /// Occurrences left alone because editing them would have moved other text.
+    pub skipped: u32,
 }
 
 /// `text` with every occurrence of `query` replaced, and how many there were.
@@ -319,7 +330,7 @@ impl Document<'_> {
             Some(p) => vec![p],
             None => (0..self.page_count()).collect(),
         };
-        let mut res = ReplaceResult { replaced: 0, missing: 0, undos: vec![] };
+        let mut res = ReplaceResult { replaced: 0, missing: 0, skipped: 0 };
         for p in pages {
             for o in self.text_objects(p)? {
                 if let Some([x, y]) = at {
@@ -332,12 +343,12 @@ impl Document<'_> {
                 if n == 0 {
                     continue;
                 }
+                if !o.editable {
+                    continue;
+                }
                 let edit = TextEdit { text: new, ..Default::default() };
                 match self.text_edit(p, o.index, &edit) {
-                    Ok(u) => {
-                        res.undos.push(u);
-                        res.replaced += n;
-                    }
+                    Ok(()) => res.replaced += n,
                     Err(CoreError::MissingGlyphs(_)) => {
                         let styled = style_key(&o.closest, o.bold, o.italic);
                         let (bold, italic) = if self.font_loaded(&styled) { (o.bold, o.italic) } else { (false, false) };
@@ -346,9 +357,14 @@ impl Document<'_> {
                             continue;
                         }
                         let e = TextEdit { font_family: Some(o.closest.clone()), bold: Some(bold), italic: Some(italic), ..edit };
-                        res.undos.push(self.text_edit(p, o.index, &e)?);
-                        res.replaced += n;
+                        match self.text_edit(p, o.index, &e) {
+                            Ok(()) => res.replaced += n,
+                            Err(CoreError::MissingGlyphs(_)) => res.missing += n,
+                            Err(CoreError::LayoutChanged) => res.skipped += n,
+                            Err(e) => return Err(e),
+                        }
                     }
+                    Err(CoreError::LayoutChanged) => res.skipped += n,
                     Err(e) => return Err(e),
                 }
             }

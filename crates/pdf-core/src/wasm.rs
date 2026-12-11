@@ -180,10 +180,10 @@ impl PdfDoc {
         to_js(&self.doc.text_object_at(page, [x, y]).map_err(js)?)
     }
 
-    /// Returns the undo record (pass it back to `text_restore`).
-    pub fn text_edit(&mut self, page: u32, index: u32, edit: JsValue) -> Result<JsValue, JsError> {
+    /// Applies cleanly or leaves the page untouched (missing_glyphs / layout_changed).
+    pub fn text_edit(&mut self, page: u32, index: u32, edit: JsValue) -> Result<(), JsError> {
         let e: crate::TextEdit = serde_wasm_bindgen::from_value(edit).map_err(|e| js(CoreError::Invalid(format!("bad edit: {e}"))))?;
-        to_js(&self.doc.text_edit(page, index, &e).map_err(js)?)
+        self.doc.text_edit(page, index, &e).map_err(js)
     }
 
     /// `at` = [x, y] limits the replacement to the text object under that point on `page`.
@@ -192,10 +192,6 @@ impl PdfDoc {
         to_js(&self.doc.replace_text_at(query, replacement, case_sensitive, page, at).map_err(js)?)
     }
 
-    pub fn text_restore(&mut self, undo: JsValue) -> Result<(), JsError> {
-        let u: crate::TextEditUndo = serde_wasm_bindgen::from_value(undo).map_err(|e| js(CoreError::Invalid(format!("bad undo: {e}"))))?;
-        self.doc.text_restore(&u).map_err(js)
-    }
 
     pub fn image_objects(&self, page: u32) -> Result<JsValue, JsError> {
         to_js(&self.doc.image_objects(page).map_err(js)?)

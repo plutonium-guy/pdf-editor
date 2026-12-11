@@ -94,12 +94,13 @@ fn undo_text_edit_after_other_edits() {
     lato(&mut d, "bold");
     let a = find(&d, 1, "Page 2 alpha");
     let b = find(&d, 1, "SECRET");
-    let undo_a = d.text_edit(1, a.index, &TextEdit { text: "Changed".into(), font_family: Some("Lato".into()), bold: Some(true), ..Default::default() }).unwrap();
+    let snap = d.snapshot().unwrap();
+    d.text_edit(1, a.index, &TextEdit { text: "Changed".into(), font_family: Some("Lato".into()), bold: Some(true), ..Default::default() }).unwrap();
     d.annot_create(1, &pdf_core::AnnotData { rect: Some([10.0, 10.0, 20.0, 20.0]), color: "#e5484d".into(), ..pdf_core::AnnotData::new(pdf_core::AnnotKind::Rect) }, None).unwrap();
     d.text_edit(1, b.index, &edit("HIDDEN")).unwrap();
-    d.text_restore(&undo_a).unwrap();
+    d.restore(&snap).unwrap();
     let t = d.page_text(1).unwrap();
-    assert!(t.contains("Page 2 alpha") && !t.contains("Changed") && t.contains("HIDDEN"), "{t:?}");
+    assert!(t.contains("Page 2 alpha") && t.contains("SECRET") && !t.contains("Changed"), "{t:?}");
     let back = find(&d, 1, "Page 2 alpha");
     assert!(back.font.contains("Helvetica") && (back.size - 24.0).abs() < 0.5, "{back:?}");
 }
@@ -122,10 +123,7 @@ fn replace_all_across_pages() {
         let t = d.page_text(p).unwrap();
         assert!(t.contains("omega") && !t.contains("alpha"), "{t:?}");
     }
-    for u in r.undos.iter().rev() {
-        d.text_restore(u).unwrap();
-    }
-    assert!((0..3).all(|p| d.page_text(p).unwrap().contains("alpha")));
+    assert!(!(0..3).any(|p| d.page_text(p).unwrap().contains("alpha")));
 }
 
 #[test]
@@ -184,4 +182,93 @@ fn image_objects_and_delete() {
     assert!(img.rgba[i] > 250 && img.rgba[i + 1] > 250 && img.rgba[i + 2] > 250, "image gone");
     let after = d.save().unwrap();
     assert!(after.len() < before, "image data dropped from the file");
+}
+
+// ---- real-world text (real-text.pdf) ----
+
+fn rects(d: &Document) -> Vec<(u32, [f32; 4])> {
+    d.text_objects(0).unwrap().into_iter().filter(|o| !o.text.is_empty()).map(|o| (o.index, o.rect)).collect()
+}
+fn same_layout(a: &[(u32, [f32; 4])], b: &[(u32, [f32; 4])], skip: u32) -> bool {
+    a.iter().filter(|(i, _)| *i != skip).all(|(i, r)| b.iter().any(|(j, q)| j == i && r.iter().zip(q).all(|(x, y)| (x - y).abs() < 0.6)))
+}
+
+#[test]
+fn kerned_line_edit_never_damages_the_page() {
+    let mut d = open("real-text.pdf");
+    let o = find(&d, 0, "science");
+    let before_text = d.page_text(0).unwrap();
+    let before = rects(&d);
+    match d.text_edit(0, o.index, &edit("Hello world of scienc.")) {
+        Ok(()) => {
+            assert!(d.page_text(0).unwrap().contains("Hello world of scienc."));
+            assert!(same_layout(&before, &rects(&d), o.index), "other lines kept their layout");
+        }
+        Err(e) => {
+            assert!(matches!(e.code(), "missing_glyphs" | "layout_changed"), "{e:?}");
+            assert_eq!(d.page_text(0).unwrap(), before_text, "a refused edit leaves the page exactly as it was");
+            assert!(same_layout(&before, &rects(&d), u32::MAX));
+        }
+    }
+}
+
+#[test]
+fn editing_one_line_never_reflows_the_others() {
+    let mut d = open("real-text.pdf");
+    let o = find(&d, 0, "Plain editable line");
+    let before = rects(&d);
+    let before_text = d.page_text(0).unwrap();
+    match d.text_edit(0, o.index, &edit("Plain edited line")) {
+        Ok(()) => assert!(same_layout(&before, &rects(&d), o.index), "{:?} vs {:?}", before, rects(&d)),
+        Err(e) => {
+            assert_eq!(e.code(), "layout_changed");
+            assert_eq!(d.page_text(0).unwrap(), before_text);
+        }
+    }
+}
+
+#[test]
+fn missing_space_glyph_is_reported_as_space() {
+    let mut d = open("real-text.pdf");
+    let o = find(&d, 0, "science");
+    // all letters exist in the line; only the space between words is not a glyph here
+    if let Err(pdf_core::CoreError::MissingGlyphs(c)) = d.text_edit(0, o.index, &edit("Hello world")) {
+        assert_eq!(c, " ", "only the space is missing");
+    }
+}
+
+#[test]
+fn rotated_text_has_a_real_size() {
+    let d = open("real-text.pdf");
+    let o = find(&d, 0, "Rotated line");
+    assert!((o.size - 16.0).abs() < 0.5, "{o:?}");
+}
+
+#[test]
+fn invisible_ocr_text_is_not_editable() {
+    let d = open("real-text.pdf");
+    let o = find(&d, 0, "Invisible OCR layer");
+    assert!(!o.editable, "{o:?}");
+    let [x, y, w, h] = o.rect;
+    assert!(d.text_object_at(0, [x + w / 2.0, y + h / 2.0]).unwrap().is_none());
+}
+
+#[test]
+fn replace_all_never_damages_the_page() {
+    let mut d = open("real-text.pdf");
+    let before = rects(&d);
+    let r = d.replace_text("e", "E", false, None).unwrap();
+    let t = d.page_text(0).unwrap();
+    assert!(t.contains("Hello") || t.contains("HEllo"), "{t:?}");
+    // whatever was replaced, nothing else moved
+    let after = rects(&d);
+    for (i, r0) in &before {
+        if let Some((_, r1)) = after.iter().find(|(j, _)| j == i) {
+            let o = d.text_objects(0).unwrap().into_iter().find(|o| o.index == *i).unwrap();
+            if !o.text.contains('E') {
+                assert!(r0.iter().zip(r1).all(|(x, y)| (x - y).abs() < 0.6), "untouched line moved: {o:?}");
+            }
+        }
+    }
+    assert!(r.replaced + r.missing + r.skipped >= 1, "{r:?}");
 }
