@@ -75,13 +75,23 @@ export async function recognizeText(app: App): Promise<void> {
     cancelled = true;
     stopOcr();
   });
+  // Results belong to this document only: if another one is opened meanwhile, stop.
+  const watch = setInterval(() => {
+    if (app.doc !== doc && !cancelled) {
+      cancelled = true;
+      stopOcr();
+      progress.close();
+    }
+  }, 150);
   const layers: { page: number; words: OcrWord[] }[] = [];
   try {
     for (const [k, p] of pages.entries()) {
       if (k > 0 || layers.length) progress.set(`Page ${k + 1} of ${pages.length}`);
       const [w, h] = doc.info.pageSizes[p];
       const scale = Math.min(DPI / 72, MAX_PX / Math.max(w, h));
-      const bmp = await e.render(p, scale);
+      // Content only: annotation and form text must not become hidden page text.
+      if (cancelled || app.doc !== doc) throw new Cancelled();
+      const bmp = await e.render(p, scale, true);
       const c = new OffscreenCanvas(bmp.width, bmp.height);
       const g = c.getContext('2d')!;
       g.fillStyle = '#fff';
@@ -98,13 +108,15 @@ export async function recognizeText(app: App): Promise<void> {
       if (words.length) layers.push({ page: p, words });
     }
   } catch (err) {
+    clearInterval(watch);
     progress.close();
     if (cancelled || err instanceof Cancelled) return;
     showToast(`Couldn’t recognize text: ${(err as { message?: string }).message ?? err}`, 'error');
     return;
   }
+  clearInterval(watch);
   progress.close();
-  if (cancelled) return;
+  if (cancelled || app.doc !== doc) return;
   if (!layers.length) return showToast('No text was recognized.');
   await runStructural(app, 'Recognize text', async (en) => {
     for (const l of layers) await en.addTextLayer(l.page, l.words);

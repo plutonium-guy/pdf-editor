@@ -126,7 +126,8 @@ export class App {
       const k = e.key.toLowerCase();
       if (k === 'o') {
         e.preventDefault();
-        this.dropzone.input.click();
+        // Not behind a modal dialog (e.g. while OCR is running on this document).
+        if (!document.querySelector('dialog[open]')) this.dropzone.input.click();
         return;
       }
       // Inside text fields the browser's own undo applies.

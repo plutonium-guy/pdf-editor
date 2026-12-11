@@ -71,8 +71,9 @@ impl PdfDoc {
         self.doc.was_encrypted()
     }
 
-    pub fn render(&self, index: u32, scale: f32) -> Result<RenderedPage, JsError> {
-        let r = self.doc.render(index, scale).map_err(js)?;
+    /// `content_only`: no annotations or form fields.
+    pub fn render(&self, index: u32, scale: f32, content_only: bool) -> Result<RenderedPage, JsError> {
+        let r = if content_only { self.doc.render_content(index, scale) } else { self.doc.render(index, scale) }.map_err(js)?;
         Ok(RenderedPage { width: r.width, height: r.height, rgba: r.rgba })
     }
 

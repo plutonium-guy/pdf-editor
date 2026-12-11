@@ -108,9 +108,9 @@ export class Engine {
     return this.call<void>({ op: 'close', docId });
   }
 
-  /** scale 1.0 = 72 DPI. */
-  render(index: number, scale: number): Promise<ImageBitmap> {
-    return this.doc<ImageBitmap>({ op: 'render', index, scale });
+  /** scale 1.0 = 72 DPI. `contentOnly` leaves out annotations and form fields. */
+  render(index: number, scale: number, contentOnly = false): Promise<ImageBitmap> {
+    return this.doc<ImageBitmap>({ op: 'render', index, scale, contentOnly });
   }
 
   search(query: string, caseSensitive = false, limit = SEARCH_LIMIT): Promise<SearchResult> {

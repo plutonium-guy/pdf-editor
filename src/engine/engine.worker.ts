@@ -18,7 +18,7 @@ interface PdfDoc {
   page_sizes(): Float32Array;
   encrypted(): boolean;
   has_form(): boolean;
-  render(index: number, scale: number): RenderedPage;
+  render(index: number, scale: number, contentOnly: boolean): RenderedPage;
   save(): Uint8Array;
   search(query: string, caseSensitive: boolean, limit: number): unknown;
   outline(): unknown;
@@ -164,7 +164,7 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [null, []];
     }
     case 'render': {
-      const r = requireDoc(req.docId).render(req.index, req.scale);
+      const r = requireDoc(req.docId).render(req.index, req.scale, !!req.contentOnly);
       const { width, height } = r;
       const rgba = r.take_rgba();
       r.free();

@@ -30,3 +30,13 @@ fn text_layer_on_rotated_page() {
     let (cy, want) = (y + h / 2.0, rect[1] + rect[3] / 2.0);
     assert!((cy - want).abs() < rect[3] / 4.0 && h > rect[3] * 0.5 && h < rect[3] * 1.3, "vertical: {:?}", o.rect);
 }
+
+#[test]
+fn content_render_leaves_out_annotations_and_fields() {
+    let d = open("annotated.pdf");
+    assert_ne!(d.render(0, 1.0).unwrap().rgba, d.render_content(0, 1.0).unwrap().rgba);
+    let f = open("form.pdf");
+    assert_ne!(f.render(0, 1.0).unwrap().rgba, f.render_content(0, 1.0).unwrap().rgba, "widgets are left out");
+    let plain = open("three-pages.pdf");
+    assert_eq!(plain.render(0, 1.0).unwrap().rgba, plain.render_content(0, 1.0).unwrap().rgba);
+}

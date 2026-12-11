@@ -1,9 +1,9 @@
 /** Conversions out of the document: pages as JPG/PNG images, and plain text. */
 import type { App } from '../app';
-import { baseName, downloadBytes } from '../save';
+import { baseName, downloadBlob, downloadBytes } from '../save';
 import { formDialog } from '../pages/page-tools';
 import { parseRanges } from '../pages/ranges';
-import { zipStore } from '../pages/zip';
+import { crc32, zipBlobs } from '../pages/zip';
 import { showToast } from '../toast';
 
 /** Longest side we render, whatever the DPI (keeps huge pages within canvas limits). */
@@ -32,8 +32,10 @@ export async function exportImages(app: App): Promise<void> {
   const png = v.format === 'png';
   const e = await app.getEngine();
   const base = baseName(doc.name);
-  const files: { name: string; bytes: Uint8Array }[] = [];
+  // Encoded pages are kept as Blobs (the browser may hold them on disk), never as one buffer.
+  const files: { name: string; blob: Blob; size: number; crc: number }[] = [];
   for (const [k, p] of pages.entries()) {
+    if (app.doc !== doc) return showToast('Export stopped: another document was opened.');
     if (pages.length > 5) showToast(`Exporting page ${k + 1} of ${pages.length}…`);
     const [w, h] = doc.info.pageSizes[p];
     const scale = Math.min(Number(v.dpi) / 72, MAX_PX / Math.max(w, h));
@@ -46,10 +48,17 @@ export async function exportImages(app: App): Promise<void> {
     ctx.drawImage(bmp, 0, 0);
     bmp.close();
     const blob = await c.convertToBlob(png ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.85 });
-    files.push({ name: `${base} (page ${p + 1}).${png ? 'png' : 'jpg'}`, bytes: new Uint8Array(await blob.arrayBuffer()) });
+    files.push({ name: `${base} (page ${p + 1}).${png ? 'png' : 'jpg'}`, blob, size: blob.size, crc: crc32(new Uint8Array(await blob.arrayBuffer())) });
   }
-  if (files.length === 1) downloadBytes(files[0].bytes, files[0].name, png ? 'image/png' : 'image/jpeg');
-  else downloadBytes(zipStore(files), `${base} (images).zip`, 'application/zip');
+  if (app.doc !== doc) return showToast('Export stopped: another document was opened.');
+  if (files.length === 1) downloadBlob(files[0].blob, files[0].name);
+  else {
+    try {
+      downloadBlob(zipBlobs(files), `${base} (images).zip`);
+    } catch (err) {
+      return showToast((err as Error).message, 'error');
+    }
+  }
   if (pages.length > 5) showToast(`Exported ${pages.length} pages.`);
 }
 
@@ -58,7 +67,11 @@ export async function exportText(app: App): Promise<void> {
   if (!doc) return;
   const e = await app.getEngine();
   const pages: string[] = [];
-  for (let p = 0; p < doc.info.pageCount; p++) pages.push(await e.pageText(p));
+  for (let p = 0; p < doc.info.pageCount; p++) {
+    if (app.doc !== doc) return showToast('Export stopped: another document was opened.');
+    pages.push(await e.pageText(p));
+  }
+  if (app.doc !== doc) return showToast('Export stopped: another document was opened.');
   if (!pages.some((t) => t.trim())) return showToast('No text found — try Recognize text (OCR) first.');
   downloadBytes(new TextEncoder().encode(pages.join('\f')), `${baseName(doc.name)}.txt`, 'text/plain;charset=utf-8');
 }

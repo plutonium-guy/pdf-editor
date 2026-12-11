@@ -26,4 +26,11 @@ describe('jpegOrientation', () => {
     expect(jpegOrientation(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2]))).toBe(1);
     expect(jpegOrientation(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(1);
   });
+  it('malformed EXIF falls back to 1 instead of throwing', () => {
+    const j = jpeg(6, false);
+    expect(jpegOrientation(j.subarray(0, 20))).toBe(1); // cut inside the EXIF block
+    const bad = j.slice();
+    new DataView(bad.buffer).setUint32(10 + 4 + 4, 0x7fffffff, false); // IFD offset far past the end
+    expect(jpegOrientation(bad)).toBe(1);
+  });
 });

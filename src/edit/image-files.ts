@@ -9,6 +9,14 @@ export function isImageFile(f: File): boolean {
 
 /** EXIF orientation of a JPEG (1 when absent or unreadable). */
 export function jpegOrientation(b: Uint8Array): number {
+  try {
+    return readOrientation(b);
+  } catch {
+    return 1; // malformed EXIF: the browser can still decode the image
+  }
+}
+
+function readOrientation(b: Uint8Array): number {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   if (v.getUint16(0) !== 0xffd8) return 1;
   for (let i = 2; i + 4 < b.length; ) {

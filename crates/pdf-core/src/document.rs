@@ -76,13 +76,23 @@ impl<'a> Document<'a> {
 
     /// Renders a page; scale 1.0 = 72 DPI. Annotations and form fields are drawn.
     pub fn render(&self, index: u32, scale: f32) -> Result<Rendered, CoreError> {
+        self.render_with(index, scale, true)
+    }
+
+    /// Renders only the page content: no annotations, no form fields (e.g. for OCR, so their
+    /// text doesn't become page text).
+    pub fn render_content(&self, index: u32, scale: f32) -> Result<Rendered, CoreError> {
+        self.render_with(index, scale, false)
+    }
+
+    fn render_with(&self, index: u32, scale: f32, extras: bool) -> Result<Rendered, CoreError> {
         let page = self.page(index)?;
         let w = (page.width().value * scale).round().max(1.0) as i32;
         let h = (page.height().value * scale).round().max(1.0) as i32;
         let cfg = PdfRenderConfig::new()
             .set_target_size(w, h)
-            .render_form_data(true)
-            .render_annotations(true)
+            .render_form_data(extras)
+            .render_annotations(extras)
             .set_clear_color(PdfColor::WHITE);
         let bmp = page.render_with_config(&cfg)?;
         Ok(Rendered { width: bmp.width() as u32, height: bmp.height() as u32, rgba: bmp.as_rgba_bytes() })

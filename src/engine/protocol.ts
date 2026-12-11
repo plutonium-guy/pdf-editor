@@ -205,7 +205,7 @@ export interface LinkInfo {
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'close'; docId: number }
-  | { id: number; op: 'render'; docId: number; index: number; scale: number }
+  | { id: number; op: 'render'; docId: number; index: number; scale: number; contentOnly?: boolean }
   | { id: number; op: 'search'; docId: number; query: string; caseSensitive: boolean; limit: number }
   | { id: number; op: 'outline'; docId: number }
   | { id: number; op: 'save'; docId: number; flatten?: boolean }
