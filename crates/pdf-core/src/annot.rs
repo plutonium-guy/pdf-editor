@@ -186,7 +186,7 @@ pub struct AnnotInfo {
     pub author: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Slot {
     id: String,
     data: Option<AnnotData>,
@@ -194,7 +194,7 @@ struct Slot {
 }
 
 /// Engine-side annotation ids, per page, parallel to PDFium's annotation order.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct AnnotMap {
     pages: HashMap<u32, Vec<Slot>>,
     next: u64,
@@ -219,6 +219,14 @@ impl AnnotMap {
                 return id;
             }
         }
+    }
+
+    /// Puts back a snapshot's map. The id counter never goes backwards, so ids handed out
+    /// after the snapshot (still referenced by redo history) are not issued again.
+    pub(crate) fn restore_from(&mut self, saved: &AnnotMap) {
+        let next = self.next.max(saved.next);
+        *self = saved.clone();
+        self.next = next;
     }
 
     /// Re-keys pages after pages were deleted, inserted or moved: `f(old)` is the new index,

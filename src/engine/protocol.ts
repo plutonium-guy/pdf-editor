@@ -95,13 +95,32 @@ export interface SaveResult {
   purged: string[];
 }
 
+export type FieldKind = 'text' | 'checkbox' | 'radio' | 'combo' | 'list' | 'button' | 'signature' | 'other';
+
+/** One form field widget (radio groups: one per button, sharing `name`). */
+export interface FieldInfo {
+  /** The widget's annotation id. */
+  id: string;
+  page: number;
+  kind: FieldKind;
+  name: string;
+  rect: Rect;
+  value: string | null;
+  checked: boolean;
+  options: string[];
+  multiline: boolean;
+  readOnly: boolean;
+}
+
+export type PageSizes = [number, number][];
+
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'close'; docId: number }
   | { id: number; op: 'render'; docId: number; index: number; scale: number }
   | { id: number; op: 'search'; docId: number; query: string; caseSensitive: boolean; limit: number }
   | { id: number; op: 'outline'; docId: number }
-  | { id: number; op: 'save'; docId: number }
+  | { id: number; op: 'save'; docId: number; flatten?: boolean }
   | { id: number; op: 'annotList'; docId: number; page: number }
   | { id: number; op: 'annotListAll'; docId: number }
   | { id: number; op: 'annotCreate'; docId: number; page: number; data: AnnotData; annotId?: string }
@@ -110,7 +129,21 @@ export type Request =
   | { id: number; op: 'annotRestore'; docId: number; annotId: string }
   | { id: number; op: 'annotMove'; docId: number; annotId: string; rect: Rect }
   | { id: number; op: 'annotSetContents'; docId: number; annotId: string; text: string }
-  | { id: number; op: 'textRectsBetween'; docId: number; page: number; from: Point; to: Point };
+  | { id: number; op: 'textRectsBetween'; docId: number; page: number; from: Point; to: Point }
+  | { id: number; op: 'formFields'; docId: number; page: number }
+  | { id: number; op: 'formSetText'; docId: number; fieldId: string; value: string }
+  | { id: number; op: 'formSetChecked'; docId: number; fieldId: string; on: boolean }
+  | { id: number; op: 'formSetChoice'; docId: number; fieldId: string; value: string }
+  | { id: number; op: 'pageSizes'; docId: number }
+  | { id: number; op: 'deletePages'; docId: number; pages: number[] }
+  | { id: number; op: 'rotatePages'; docId: number; pages: number[]; turns: number }
+  | { id: number; op: 'insertBlank'; docId: number; at: number; size: [number, number] }
+  | { id: number; op: 'movePages'; docId: number; order: number[] }
+  | { id: number; op: 'importPages'; docId: number; bytes: ArrayBuffer; password?: string; at: number }
+  | { id: number; op: 'extractPages'; docId: number; pages: number[] }
+  | { id: number; op: 'snapshot'; docId: number }
+  | { id: number; op: 'restore'; docId: number; snapId: number }
+  | { id: number; op: 'dropSnapshot'; docId: number; snapId: number };
 
 export type Response =
   | { id: number; ok: true; value: unknown }

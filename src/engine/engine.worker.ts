@@ -2,7 +2,7 @@
 // Module worker: loads PDFium (Emscripten, wrapped as ES module by build-core.sh) and
 // pdf-core (wasm-bindgen ES module), then binds them together. attachWasmExports() publishes
 // the function table where pdfium-render looks for it (see scripts/build-core.sh).
-import { parseCoreError, type AnnotData, type DocInfo, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
+import { parseCoreError, type AnnotData, type DocInfo, type PageSizes, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope & { __PDFIUM_CONFIG__: Record<string, unknown> };
 
@@ -30,6 +30,20 @@ interface PdfDoc {
   annot_set_contents(id: string, text: string): void;
   purge_hidden(): string[];
   text_rects_between(page: number, fx: number, fy: number, tx: number, ty: number): Float32Array;
+  save_flattened(): Uint8Array;
+  form_fields(page: number): unknown;
+  form_set_text(id: string, value: string): void;
+  form_set_checked(id: string, on: boolean): void;
+  form_set_choice(id: string, value: string): void;
+  delete_pages(pages: Uint32Array): void;
+  rotate_pages(pages: Uint32Array, turns: number): void;
+  insert_blank(at: number, w: number, h: number): void;
+  move_pages(order: Uint32Array): void;
+  import_pages(bytes: Uint8Array, password: string | undefined, at: number): number;
+  extract_pages(pages: Uint32Array): Uint8Array;
+  snapshot(id: number): Uint8Array;
+  restore(id: number, bytes: Uint8Array): void;
+  drop_snapshot(id: number): void;
   free(): void;
 }
 
@@ -56,6 +70,18 @@ const BOOT_TIMEOUT_MS = 60_000;
 let core: CoreModule;
 const docs = new Map<number, PdfDoc>();
 let nextDocId = 1;
+
+/** Undo snapshots' bytes per document, oldest first; the WASM side keeps their id maps. */
+const SNAPSHOT_LIMIT = 20;
+const snapshots = new Map<number, Map<number, Uint8Array>>();
+let nextSnapId = 1;
+
+function sizesOf(doc: PdfDoc): PageSizes {
+  const flat = doc.page_sizes();
+  const out: PageSizes = [];
+  for (let i = 0; i < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+  return out;
+}
 
 async function boot(): Promise<void> {
   const pdfiumReady = new Promise<void>((resolve, reject) => {
@@ -96,15 +122,14 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       const doc = core.PdfDoc.open(new Uint8Array(req.bytes), req.password);
       const docId = nextDocId++;
       docs.set(docId, doc);
-      const flat = doc.page_sizes();
-      const pageSizes: [number, number][] = [];
-      for (let i = 0; i < flat.length; i += 2) pageSizes.push([flat[i], flat[i + 1]]);
+      const pageSizes = sizesOf(doc);
       const info: DocInfo = { docId, pageCount: doc.page_count(), pageSizes, encrypted: doc.encrypted() };
       return [info, []];
     }
     case 'close': {
       docs.get(req.docId)?.free();
       docs.delete(req.docId);
+      snapshots.delete(req.docId);
       return [null, []];
     }
     case 'render': {
@@ -122,7 +147,7 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'save': {
       const doc = requireDoc(req.docId);
       const purged = doc.purge_hidden();
-      const bytes = doc.save();
+      const bytes = req.flatten ? doc.save_flattened() : doc.save();
       return [{ bytes, purged }, [bytes.buffer]];
     }
     case 'annotList':
@@ -153,6 +178,78 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'textRectsBetween': {
       const [f, t] = [req.from, req.to];
       return [rects(requireDoc(req.docId).text_rects_between(req.page, f[0], f[1], t[0], t[1])), []];
+    }
+    case 'formFields':
+      return [requireDoc(req.docId).form_fields(req.page), []];
+    case 'formSetText':
+      requireDoc(req.docId).form_set_text(req.fieldId, req.value);
+      return [null, []];
+    case 'formSetChecked':
+      requireDoc(req.docId).form_set_checked(req.fieldId, req.on);
+      return [null, []];
+    case 'formSetChoice':
+      requireDoc(req.docId).form_set_choice(req.fieldId, req.value);
+      return [null, []];
+    case 'pageSizes':
+      return [sizesOf(requireDoc(req.docId)), []];
+    case 'deletePages': {
+      const doc = requireDoc(req.docId);
+      doc.delete_pages(new Uint32Array(req.pages));
+      return [sizesOf(doc), []];
+    }
+    case 'rotatePages': {
+      const doc = requireDoc(req.docId);
+      doc.rotate_pages(new Uint32Array(req.pages), req.turns);
+      return [sizesOf(doc), []];
+    }
+    case 'insertBlank': {
+      const doc = requireDoc(req.docId);
+      doc.insert_blank(req.at, req.size[0], req.size[1]);
+      return [sizesOf(doc), []];
+    }
+    case 'movePages': {
+      const doc = requireDoc(req.docId);
+      doc.move_pages(new Uint32Array(req.order));
+      return [sizesOf(doc), []];
+    }
+    case 'importPages': {
+      const doc = requireDoc(req.docId);
+      const added = doc.import_pages(new Uint8Array(req.bytes), req.password, req.at);
+      return [{ added, pageSizes: sizesOf(doc) }, []];
+    }
+    case 'extractPages': {
+      const bytes = requireDoc(req.docId).extract_pages(new Uint32Array(req.pages));
+      return [bytes, [bytes.buffer]];
+    }
+    case 'snapshot': {
+      const doc = requireDoc(req.docId);
+      const snapId = nextSnapId++;
+      const bytes = doc.snapshot(snapId);
+      let store = snapshots.get(req.docId);
+      if (!store) snapshots.set(req.docId, (store = new Map()));
+      store.set(snapId, bytes);
+      for (const old of store.keys()) {
+        if (store.size <= SNAPSHOT_LIMIT) break;
+        store.delete(old);
+        doc.drop_snapshot(old);
+      }
+      return [snapId, []];
+    }
+    case 'restore': {
+      const doc = requireDoc(req.docId);
+      const store = snapshots.get(req.docId);
+      const bytes = store?.get(req.snapId);
+      if (!store || !bytes) throw new Error('invalid: snapshot expired');
+      doc.restore(req.snapId, bytes);
+      // most recently used last
+      store.delete(req.snapId);
+      store.set(req.snapId, bytes);
+      return [sizesOf(doc), []];
+    }
+    case 'dropSnapshot': {
+      snapshots.get(req.docId)?.delete(req.snapId);
+      docs.get(req.docId)?.drop_snapshot(req.snapId);
+      return [null, []];
     }
   }
 }

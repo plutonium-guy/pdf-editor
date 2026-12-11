@@ -183,3 +183,38 @@ fn extract_pages_makes_new_pdf() {
     assert!(matches!(d.extract_pages(&[]), Err(CoreError::Invalid(_))));
     assert!(matches!(d.extract_pages(&[3]), Err(CoreError::PageOutOfRange(3))));
 }
+
+#[test]
+fn restore_snapshot_keeps_annotation_ids() {
+    let mut d = open("three-pages.pdf");
+    let id = d.annot_create(1, &red_rect([50.0, 50.0, 40.0, 40.0]), None).unwrap();
+    let snap = d.snapshot().unwrap();
+    d.delete_pages(&[0]).unwrap();
+    assert!(d.annot_list(0).unwrap().iter().any(|a| a.id == id));
+    let later = d.annot_create(0, &red_rect([5.0, 5.0, 10.0, 10.0]), None).unwrap();
+    d.restore(&snap).unwrap();
+    assert_eq!(d.page_count(), 3);
+    assert_order(&d, &["Page 1 alpha", "Page 2 alpha", "Page 3 alpha"]);
+    let a = d.annot_list(1).unwrap().into_iter().find(|a| a.id == id).expect("same id on page 1");
+    assert!(a.own);
+    let mut blue = a.data.unwrap();
+    blue.color = "#2050e0".into();
+    d.annot_update(&id, &blue).unwrap();
+    let fresh = d.annot_create(0, &red_rect([5.0, 5.0, 10.0, 10.0]), None).unwrap();
+    assert!(fresh != id && fresh != later, "ids handed out after the snapshot are never reused");
+    // restoring the same snapshot twice works (redo / undo again)
+    d.restore(&snap).unwrap();
+    assert!(d.annot_list(0).unwrap().is_empty());
+}
+
+#[test]
+fn restore_encrypted_doc() {
+    let mut d = open_pw("encrypted.pdf", "secret");
+    let snap = d.snapshot().unwrap();
+    d.delete_pages(&[0]).unwrap();
+    d.restore(&snap).unwrap();
+    assert_eq!(d.page_count(), 3);
+    let saved = d.save().unwrap();
+    assert_eq!(Document::open(pdfium(), saved.clone(), None).unwrap_err().code(), "password_required");
+    assert_eq!(Document::open(pdfium(), saved, Some("secret")).unwrap().page_count(), 3);
+}

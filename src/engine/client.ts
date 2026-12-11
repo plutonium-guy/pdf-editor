@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { AnnotData, AnnotInfo, DocInfo, EngineError, OutlineItem, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -121,9 +121,10 @@ export class Engine {
     return this.doc<OutlineItem[]>({ op: 'outline' });
   }
 
-  /** Removes deleted foreign annotations for good, then serializes. */
-  save(): Promise<SaveResult> {
-    return this.doc<SaveResult>({ op: 'save' });
+  /** Removes deleted foreign annotations for good, then serializes. `flatten` turns form
+   * fields and annotations into page content in the output (the open document keeps them). */
+  save(opts: { flatten?: boolean } = {}): Promise<SaveResult> {
+    return this.doc<SaveResult>({ op: 'save', flatten: opts.flatten });
   }
 
   annotList(page: number): Promise<AnnotInfo[]> {
@@ -165,5 +166,70 @@ export class Engine {
   /** One rect per text line between two display points on `page`. */
   textRectsBetween(page: number, from: Point, to: Point): Promise<Rect[]> {
     return this.doc<Rect[]>({ op: 'textRectsBetween', page, from, to });
+  }
+
+  formFields(page: number): Promise<FieldInfo[]> {
+    return this.doc<FieldInfo[]>({ op: 'formFields', page });
+  }
+
+  formSetText(id: string, value: string): Promise<void> {
+    return this.doc<void>({ op: 'formSetText', fieldId: id, value });
+  }
+
+  /** Checkbox state, or (on = true) select a radio button. */
+  formSetChecked(id: string, on: boolean): Promise<void> {
+    return this.doc<void>({ op: 'formSetChecked', fieldId: id, on });
+  }
+
+  /** Combo / list: `value` must be one of the field's options. */
+  formSetChoice(id: string, value: string): Promise<void> {
+    return this.doc<void>({ op: 'formSetChoice', fieldId: id, value });
+  }
+
+  pageSizes(): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'pageSizes' });
+  }
+
+  /** Structural ops resolve with the new page sizes. Deleting every page rejects (`invalid`). */
+  deletePages(pages: number[]): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'deletePages', pages });
+  }
+
+  /** Quarter turns clockwise (negative = counter-clockwise). */
+  rotatePages(pages: number[], turns: number): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'rotatePages', pages, turns });
+  }
+
+  insertBlank(at: number, size: [number, number]): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'insertBlank', at, size });
+  }
+
+  /** `order` lists every current page index once, in the new order. */
+  movePages(order: number[]): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'movePages', order });
+  }
+
+  /** Inserts another PDF's pages at `at`. Rejects like `open` (password_required, corrupt, too_large…). */
+  importPages(bytes: ArrayBuffer, at: number, password?: string): Promise<{ added: number; pageSizes: PageSizes }> {
+    return this.doc({ op: 'importPages', bytes, password, at }, [bytes]);
+  }
+
+  /** A new PDF of the given pages, in that order. */
+  extractPages(pages: number[]): Promise<Uint8Array> {
+    return this.doc<Uint8Array>({ op: 'extractPages', pages });
+  }
+
+  /** Saves the document state for a later `restore`; the worker keeps the last 20 per document. */
+  snapshot(): Promise<number> {
+    return this.doc<number>({ op: 'snapshot' });
+  }
+
+  /** Returns to a snapshot (annotation ids stay valid); rejects `invalid` if it expired. */
+  restore(snapId: number): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'restore', snapId });
+  }
+
+  dropSnapshot(snapId: number): Promise<void> {
+    return this.doc<void>({ op: 'dropSnapshot', snapId });
   }
 }

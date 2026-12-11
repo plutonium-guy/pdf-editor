@@ -7,6 +7,15 @@ use crate::Document;
 use pdfium_render::prelude::*;
 use std::os::raw::{c_int, c_ulong};
 
+/// A document state to return to (undo of a page operation): saved bytes plus the
+/// annotation id map, so ids stay valid across the restore.
+#[derive(Debug)]
+pub struct Snapshot {
+    pub bytes: Vec<u8>,
+    annots: crate::annot::AnnotMap,
+    garbage: bool,
+}
+
 fn invalid(msg: &str) -> CoreError {
     CoreError::Invalid(msg.into())
 }
@@ -30,6 +39,19 @@ fn turns_of(r: PdfPageRenderRotation) -> u32 {
 }
 
 impl Document<'_> {
+    pub fn snapshot(&self) -> Result<Snapshot, CoreError> {
+        Ok(Snapshot { bytes: self.doc.save_to_bytes()?, annots: self.annots.clone(), garbage: self.garbage })
+    }
+
+    /// Reloads `s.bytes` (with this document's password) and puts its id map back.
+    pub fn restore(&mut self, s: &Snapshot) -> Result<(), CoreError> {
+        let doc = load(self.pdfium, s.bytes.clone(), self.password())?;
+        self.doc = doc;
+        self.annots.restore_from(&s.annots);
+        self.garbage = s.garbage;
+        Ok(())
+    }
+
     pub fn page_sizes(&self) -> Result<Vec<(f32, f32)>, CoreError> {
         (0..self.page_count()).map(|i| self.page_size(i)).collect()
     }
