@@ -1,0 +1,154 @@
+//! Page structure: delete, rotate, insert, reorder, import, extract. The annotation id map
+//! follows every change so ids stay valid.
+
+use crate::document::{load, MAX_BYTES};
+use crate::error::CoreError;
+use crate::Document;
+use pdfium_render::prelude::*;
+use std::os::raw::{c_int, c_ulong};
+
+fn invalid(msg: &str) -> CoreError {
+    CoreError::Invalid(msg.into())
+}
+
+fn rotation_of(turns: u32) -> PdfPageRenderRotation {
+    match turns % 4 {
+        0 => PdfPageRenderRotation::None,
+        1 => PdfPageRenderRotation::Degrees90,
+        2 => PdfPageRenderRotation::Degrees180,
+        _ => PdfPageRenderRotation::Degrees270,
+    }
+}
+
+fn turns_of(r: PdfPageRenderRotation) -> u32 {
+    match r {
+        PdfPageRenderRotation::None => 0,
+        PdfPageRenderRotation::Degrees90 => 1,
+        PdfPageRenderRotation::Degrees180 => 2,
+        PdfPageRenderRotation::Degrees270 => 3,
+    }
+}
+
+impl Document<'_> {
+    pub fn page_sizes(&self) -> Result<Vec<(f32, f32)>, CoreError> {
+        (0..self.page_count()).map(|i| self.page_size(i)).collect()
+    }
+
+    fn check_pages(&self, pages: &[u32]) -> Result<Vec<u32>, CoreError> {
+        let n = self.page_count();
+        if let Some(&bad) = pages.iter().find(|&&p| p >= n) {
+            return Err(CoreError::PageOutOfRange(bad));
+        }
+        let mut v = pages.to_vec();
+        v.sort_unstable();
+        v.dedup();
+        Ok(v)
+    }
+
+    /// Deletes the given pages (any order, duplicates ignored). At least one page must remain.
+    pub fn delete_pages(&mut self, pages: &[u32]) -> Result<(), CoreError> {
+        let doomed = self.check_pages(pages)?;
+        if doomed.len() as u32 >= self.page_count() {
+            return Err(invalid("A PDF needs at least one page"));
+        }
+        for &p in doomed.iter().rev() {
+            self.page(p)?.delete()?;
+        }
+        self.annots.remap_pages(|p| {
+            if doomed.binary_search(&p).is_ok() {
+                None
+            } else {
+                Some(p - doomed.iter().filter(|&&d| d < p).count() as u32)
+            }
+        });
+        self.garbage = true;
+        Ok(())
+    }
+
+    /// Rotates pages by `quarter_turns` × 90° clockwise (negative = counter-clockwise).
+    pub fn rotate_pages(&mut self, pages: &[u32], quarter_turns: i32) -> Result<(), CoreError> {
+        let pages = self.check_pages(pages)?;
+        let turns = quarter_turns.rem_euclid(4) as u32;
+        if turns == 0 {
+            return Ok(());
+        }
+        for &p in &pages {
+            let size = self.page_size(p)?;
+            let mut page = self.page(p)?;
+            let now = turns_of(page.rotation()?);
+            page.set_rotation(rotation_of(now + turns));
+            drop(page);
+            self.annots.rotate_page(p, turns, size);
+        }
+        Ok(())
+    }
+
+    /// Inserts a blank page of `size` (points) so it becomes page `at` (`at` = count appends).
+    pub fn insert_blank(&mut self, at: u32, size: (f32, f32)) -> Result<(), CoreError> {
+        if at > self.page_count() {
+            return Err(CoreError::PageOutOfRange(at));
+        }
+        if !(size.0 >= 1.0 && size.1 >= 1.0 && size.0 <= 14400.0 && size.1 <= 14400.0) {
+            return Err(invalid("bad page size"));
+        }
+        let paper = PdfPagePaperSize::new_custom(PdfPoints::new(size.0), PdfPoints::new(size.1));
+        self.doc.pages_mut().create_page_at_index(paper, at as PdfPageIndex)?;
+        self.annots.remap_pages(|p| Some(if p >= at { p + 1 } else { p }));
+        Ok(())
+    }
+
+    /// Reorders pages: `order` lists every old page index once, in the new order.
+    pub fn move_pages(&mut self, order: &[u32]) -> Result<(), CoreError> {
+        let n = self.page_count() as usize;
+        let mut seen = vec![false; n];
+        let ok = order.len() == n && order.iter().all(|&p| (p as usize) < n && !std::mem::replace(&mut seen[p as usize], true));
+        if !ok {
+            return Err(invalid("order must list every page exactly once"));
+        }
+        let idx: Vec<c_int> = order.iter().map(|&p| p as c_int).collect();
+        let moved = unsafe {
+            let b = self.doc.bindings();
+            b.is_true(b.FPDF_MovePages(self.doc.handle(), idx.as_ptr(), idx.len() as c_ulong, 0))
+        };
+        if !moved {
+            return Err(CoreError::Pdfium("could not move pages".into()));
+        }
+        let mut new_of = vec![0u32; n];
+        for (new, &old) in order.iter().enumerate() {
+            new_of[old as usize] = new as u32;
+        }
+        self.annots.remap_pages(|p| new_of.get(p as usize).copied());
+        Ok(())
+    }
+
+    /// Inserts all pages of another PDF at `at`; returns how many were added.
+    pub fn import_pages(&mut self, bytes: Vec<u8>, password: Option<&str>, at: u32) -> Result<u32, CoreError> {
+        if at > self.page_count() {
+            return Err(CoreError::PageOutOfRange(at));
+        }
+        if bytes.len() > MAX_BYTES || self.save()?.len() + bytes.len() > MAX_BYTES {
+            return Err(CoreError::TooLarge);
+        }
+        let src = load(self.pdfium, bytes, password)?;
+        let added = src.pages().len() as u32;
+        if added == 0 {
+            return Ok(0);
+        }
+        self.doc.pages_mut().copy_page_range_from_document(&src, 0..=(added - 1) as PdfPageIndex, at as PdfPageIndex)?;
+        self.annots.remap_pages(|p| Some(if p >= at { p + added } else { p }));
+        Ok(added)
+    }
+
+    /// A new PDF with the given pages, in the given order. This document is unchanged.
+    pub fn extract_pages(&self, pages: &[u32]) -> Result<Vec<u8>, CoreError> {
+        if pages.is_empty() {
+            return Err(invalid("no pages selected"));
+        }
+        self.check_pages(pages)?;
+        let mut out = self.pdfium.create_new_pdf()?;
+        for (i, &p) in pages.iter().enumerate() {
+            out.pages_mut().copy_page_from_document(&self.doc, p as PdfPageIndex, i as PdfPageIndex)?;
+        }
+        Ok(out.save_to_bytes()?)
+    }
+}

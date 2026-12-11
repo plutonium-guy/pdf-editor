@@ -117,6 +117,19 @@ impl AnnotData {
         Some([r[0] - pad, r[1] - pad, r[2] + 2.0 * pad, r[3] + 2.0 * pad])
     }
 
+    /// The same geometry after the page turns a quarter clockwise; `h` is the display height
+    /// before the turn. Display (x, y) → (h − y, x).
+    fn rotated_cw(&self, h: f32) -> AnnotData {
+        let mp = |p: Point| [h - p[1], p[0]];
+        let mr = |r: Rect| [h - r[1] - r[3], r[0], r[3], r[2]];
+        AnnotData {
+            rect: self.rect.map(mr),
+            rects: self.rects.iter().map(|&r| mr(r)).collect(),
+            paths: self.paths.iter().map(|p| p.iter().map(|&q| mp(q)).collect()).collect(),
+            ..self.clone()
+        }
+    }
+
     /// Padding `logical_rect` adds around paths.
     fn path_pad(&self) -> f32 {
         if self.rect.is_none() && self.rects.is_empty() { (self.width / 2.0).max(2.0) } else { 0.0 }
@@ -205,6 +218,28 @@ impl AnnotMap {
             if !self.taken(&id) {
                 return id;
             }
+        }
+    }
+
+    /// Re-keys pages after pages were deleted, inserted or moved: `f(old)` is the new index,
+    /// `None` drops the page's ids.
+    pub(crate) fn remap_pages(&mut self, f: impl Fn(u32) -> Option<u32>) {
+        let old = std::mem::take(&mut self.pages);
+        self.pages = old.into_iter().filter_map(|(p, s)| f(p).map(|n| (n, s))).collect();
+    }
+
+    /// Own annotations' display geometry after `page` (display height `h` before) turns
+    /// `quarter_turns` clockwise. PDF coordinates don't change, so nothing is rebuilt.
+    pub(crate) fn rotate_page(&mut self, page: u32, quarter_turns: u32, size: (f32, f32)) {
+        let Some(slots) = self.pages.get_mut(&page) else { return };
+        for s in slots.iter_mut() {
+            let Some(mut d) = s.data.take() else { continue };
+            let (mut w, mut h) = size;
+            for _ in 0..quarter_turns % 4 {
+                d = d.rotated_cw(h);
+                std::mem::swap(&mut w, &mut h);
+            }
+            s.data = Some(d);
         }
     }
 

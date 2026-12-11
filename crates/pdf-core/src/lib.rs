@@ -6,6 +6,7 @@ mod document;
 mod error;
 mod forms;
 mod geom;
+mod pages;
 mod redact;
 mod text;
 mod text_select;
