@@ -1,0 +1,131 @@
+/** Undo/redo stack of async commands. Every operation is queued, so they never interleave. */
+
+export interface Command {
+  label: string;
+  /** Annotation ids the command touches (see `dropIds`). */
+  ids?: string[];
+  do(): Promise<void>;
+  undo(): Promise<void>;
+}
+
+interface Entry {
+  cmd: Command;
+  serial: number;
+}
+
+export class History {
+  private done: Entry[] = [];
+  private undone: Entry[] = [];
+  private serial = 0;
+  /** Identity of the state with nothing left to undo (changes when the limit drops entries). */
+  private base = 0;
+  private clean = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+  private listeners: (() => void)[] = [];
+  private limit: number;
+
+  constructor(opts: { limit?: number } = {}) {
+    this.limit = opts.limit ?? 200;
+  }
+
+  private get position(): number {
+    return this.done.length ? this.done[this.done.length - 1].serial : this.base;
+  }
+
+  /** True when the document differs from the last `markClean` point. */
+  get dirty(): boolean {
+    return this.position !== this.clean;
+  }
+
+  markClean(): void {
+    this.clean = this.position;
+    this.emit();
+  }
+
+  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Runs `cmd.do()`; on success records it and clears the redo stack. */
+  push(cmd: Command): Promise<void> {
+    return this.enqueue(async () => {
+      await cmd.do();
+      this.done.push({ cmd, serial: ++this.serial });
+      this.undone = [];
+      while (this.done.length > this.limit) this.base = this.done.shift()!.serial;
+      this.emit();
+    });
+  }
+
+  undo(): Promise<boolean> {
+    return this.enqueue(async () => {
+      const e = this.done.pop();
+      if (!e) return false;
+      try {
+        await e.cmd.undo();
+      } catch (err) {
+        this.done.push(e);
+        throw err;
+      }
+      this.undone.push(e);
+      this.emit();
+      return true;
+    });
+  }
+
+  redo(): Promise<boolean> {
+    return this.enqueue(async () => {
+      const e = this.undone.pop();
+      if (!e) return false;
+      try {
+        await e.cmd.do();
+      } catch (err) {
+        this.undone.push(e);
+        throw err;
+      }
+      this.done.push(e);
+      this.emit();
+      return true;
+    });
+  }
+
+  canUndo(): boolean {
+    return this.done.length > 0;
+  }
+  canRedo(): boolean {
+    return this.undone.length > 0;
+  }
+  undoLabel(): string | null {
+    return this.done.at(-1)?.cmd.label ?? null;
+  }
+  redoLabel(): string | null {
+    return this.undone.at(-1)?.cmd.label ?? null;
+  }
+
+  /** Forgets commands touching these ids (annotations a save removed for good). */
+  dropIds(ids: string[]): void {
+    if (!ids.length) return;
+    const gone = new Set(ids);
+    const keep = (e: Entry) => !e.cmd.ids?.some((id) => gone.has(id));
+    this.done = this.done.filter(keep);
+    this.undone = this.undone.filter(keep);
+    this.emit();
+  }
+
+  clear(): void {
+    this.done = [];
+    this.undone = [];
+    this.base = this.clean = ++this.serial;
+    this.emit();
+  }
+
+  onChange(cb: () => void): void {
+    this.listeners.push(cb);
+  }
+
+  private emit(): void {
+    this.listeners.forEach((l) => l());
+  }
+}

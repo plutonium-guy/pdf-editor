@@ -1,5 +1,6 @@
 import type { Engine } from '../engine/client';
 import type { DocInfo, EngineError } from '../engine/protocol';
+import { History } from '../edit/history';
 import { createDropzone, MAX_BYTES } from './dropzone';
 import { icon } from './icons';
 import { askPassword } from './password-dialog';
@@ -36,6 +37,10 @@ export class App {
   readonly statusLeft: HTMLElement;
   readonly statusRight: HTMLElement;
   readonly saveButton: HTMLButtonElement;
+  /** Undo history of the open document (cleared when another opens). */
+  readonly history = new History();
+  private undoButton: HTMLButtonElement;
+  private redoButton: HTMLButtonElement;
   doc: OpenDoc | null = null;
   private engine: Engine | null = null;
   private enginePromise!: Promise<Engine>;
@@ -79,14 +84,33 @@ export class App {
     this.titleEl = this.root.querySelector('[data-testid=doc-title]')!;
     this.saveButton = this.root.querySelector('[data-action=save]')!;
     this.openingEl = this.root.querySelector('[data-testid=opening]')!;
+    this.undoButton = this.root.querySelector('[data-action=undo]')!;
+    this.redoButton = this.root.querySelector('[data-action=redo]')!;
+    this.undoButton.addEventListener('click', () => void this.undo());
+    this.redoButton.addEventListener('click', () => void this.redo());
+    this.history.onChange(() => this.syncHistory());
+    this.syncHistory();
 
     this.dropzone = createDropzone((files) => this.openFiles(files));
     this.canvasArea.append(this.dropzone.el);
     this.root.querySelector('[data-action=open]')!.addEventListener('click', () => this.dropzone.input.click());
     window.addEventListener('keydown', (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'o') {
         e.preventDefault();
         this.dropzone.input.click();
+        return;
+      }
+      // Inside text fields the browser's own undo applies.
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('input, textarea, [contenteditable=true]')) return;
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        void this.undo();
+      } else if ((k === 'z' && e.shiftKey) || k === 'y') {
+        e.preventDefault();
+        void this.redo();
       }
     });
     mount.append(this.root);
@@ -200,6 +224,7 @@ export class App {
     engine.activate(info.docId);
     if (previous !== undefined && previous !== info.docId) void engine.close(previous);
     this.doc = { name, info };
+    this.history.clear();
     this.titleEl.textContent = name;
     this.titleEl.title = name;
     document.title = `${name} — PDF Editor`;
@@ -208,13 +233,41 @@ export class App {
     this.emit('docOpened', this.doc);
   }
 
-  /** Hook for unsaved-changes tracking (edits arrive in later plans). */
+  async undo(): Promise<void> {
+    if (!this.doc) return;
+    try {
+      await this.history.undo();
+    } catch (e) {
+      showToast(`Couldn't undo: ${(e as { message?: string }).message ?? e}`, 'error');
+    }
+  }
+
+  async redo(): Promise<void> {
+    if (!this.doc) return;
+    try {
+      await this.history.redo();
+    } catch (e) {
+      showToast(`Couldn't redo: ${(e as { message?: string }).message ?? e}`, 'error');
+    }
+  }
+
+  private syncHistory(): void {
+    const h = this.history;
+    this.undoButton.disabled = !this.doc || !h.canUndo();
+    this.redoButton.disabled = !this.doc || !h.canRedo();
+    this.undoButton.title = h.canUndo() ? `Undo ${h.undoLabel()!.toLowerCase()} (⌘Z)` : 'Undo (⌘Z)';
+    this.redoButton.title = h.canRedo() ? `Redo ${h.redoLabel()!.toLowerCase()} (⇧⌘Z)` : 'Redo (⇧⌘Z)';
+    this.root.dataset.dirty = String(!!this.doc && h.dirty);
+  }
+
+  /** The current state matches the file the user has (after a save). */
   markSaved(): void {
-    this.root.dataset.dirty = 'false';
+    this.history.markClean();
   }
 
   closeDoc(): void {
     this.doc = null;
+    this.history.clear();
     this.titleEl.textContent = 'PDF Editor';
     document.title = 'PDF Editor';
     this.root.dataset.state = 'empty';

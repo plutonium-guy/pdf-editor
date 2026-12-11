@@ -9,7 +9,10 @@ export async function saveDocument(app: App): Promise<void> {
   // security handler), so no warning is needed.
   let bytes: Uint8Array;
   try {
-    bytes = (await (await app.getEngine()).save()).bytes;
+    const saved = await (await app.getEngine()).save();
+    bytes = saved.bytes;
+    // Deleted foreign annotations are gone from the file now; their undo entries can't apply.
+    app.history.dropIds(saved.purged);
   } catch (e) {
     showToast(`Couldn't save: ${(e as { message?: string }).message ?? e}`, 'error');
     return;
