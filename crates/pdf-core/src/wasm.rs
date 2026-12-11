@@ -173,6 +173,10 @@ impl PdfDoc {
 
     // --- forms ---
 
+    pub fn has_form(&self) -> bool {
+        self.doc.has_form()
+    }
+
     pub fn form_fields(&mut self, page: u32) -> Result<JsValue, JsError> {
         to_js(&self.doc.form_fields(page).map_err(js)?)
     }

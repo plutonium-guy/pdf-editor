@@ -366,3 +366,20 @@ body.dragging .app[data-state='open'] .canvas-area::after {
 .text-input { height: 34px; border: 1px solid var(--border-2); border-radius: 6px; padding: 0 10px; font: inherit; background: var(--bg); color: var(--fg); }
 .app[data-dirty='true'] .doc-title::after { content: ' •'; color: var(--fg-2); }
 .form-error { color: var(--danger); font-size: 13px; margin: 0; }
+
+/* ---------- Forms ---------- */
+.form-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.form-field {
+  position: absolute; box-sizing: border-box; margin: 0; pointer-events: auto;
+  font-family: Helvetica, Arial, sans-serif; color: #111; background: #fff;
+  border: 1px solid transparent; border-radius: 2px; padding: 0 calc(var(--s) * 2px);
+}
+.form-layer[data-highlight=true] .form-field { background: #e6efff; border-color: rgba(61, 99, 255, 0.35); }
+.form-field:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.form-field:disabled { opacity: 0.7; cursor: not-allowed; }
+textarea.form-field { resize: none; padding-top: calc(var(--s) * 2px); line-height: 1.2; }
+input.form-checkbox, input.form-radio { padding: 0; accent-color: var(--accent); cursor: pointer; }
+.form-layer[data-highlight=true] input.form-checkbox, .form-layer[data-highlight=true] input.form-radio { outline: 2px solid rgba(61, 99, 255, 0.35); }
+select.form-list { padding: 0; }
+.tool-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+.toolbar-note { padding: 0 8px; }

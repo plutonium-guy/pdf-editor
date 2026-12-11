@@ -22,6 +22,8 @@ export interface DocInfo {
   /** [width, height] in displayed points per page. */
   pageSizes: [number, number][];
   encrypted: boolean;
+  /** Has an interactive form (AcroForm). */
+  hasForm: boolean;
 }
 
 /** A search match; rects are [x, y, w, h] in displayed points, top-left origin. */

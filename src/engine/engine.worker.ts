@@ -16,6 +16,7 @@ interface PdfDoc {
   page_count(): number;
   page_sizes(): Float32Array;
   encrypted(): boolean;
+  has_form(): boolean;
   render(index: number, scale: number): RenderedPage;
   save(): Uint8Array;
   search(query: string, caseSensitive: boolean, limit: number): unknown;
@@ -123,7 +124,7 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       const docId = nextDocId++;
       docs.set(docId, doc);
       const pageSizes = sizesOf(doc);
-      const info: DocInfo = { docId, pageCount: doc.page_count(), pageSizes, encrypted: doc.encrypted() };
+      const info: DocInfo = { docId, pageCount: doc.page_count(), pageSizes, encrypted: doc.encrypted(), hasForm: doc.has_form() };
       return [info, []];
     }
     case 'close': {

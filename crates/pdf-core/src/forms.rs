@@ -93,6 +93,11 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 impl Document<'_> {
+    /// True when the document has an interactive form (AcroForm).
+    pub fn has_form(&self) -> bool {
+        self.doc.form().is_some()
+    }
+
     /// Form field widgets on `page`, in annotation order (radio buttons: one per button).
     pub fn form_fields(&mut self, page: u32) -> Result<Vec<FieldInfo>, CoreError> {
         self.ensure_page(page)?;
@@ -110,7 +115,37 @@ impl Document<'_> {
         let a = p.annotations().get(index as PdfPageAnnotationIndex)?;
         let Some(field) = a.as_form_field() else { return Ok(None) };
         let id = self.annots.slot_id(page, index).to_string();
-        Ok(Some(field_info(id, page, p, field, &a.bounds()?)?))
+        let mut info = field_info(id, page, p, field, &a.bounds()?)?;
+        if info.kind == FieldKind::Radio {
+            info.value = self.export_value(p, index);
+        }
+        Ok(Some(info))
+    }
+
+    /// A checkbox / radio widget's on-state value (what the group's value becomes when selected).
+    fn export_value(&self, p: &PdfPage, index: usize) -> Option<String> {
+        let form = self.doc.form()?.handle();
+        let b = self.doc.bindings();
+        // Like FPDFAnnot_IsChecked, this only answers while a form page view is open.
+        unsafe {
+            let ph = p.page_handle();
+            b.FORM_OnAfterLoadPage(ph, form);
+            let h = b.FPDFPage_GetAnnot(ph, index as c_int);
+            if h.is_null() {
+                b.FORM_OnBeforeClosePage(ph, form);
+                return None;
+            }
+            let len = b.FPDFAnnot_GetFormFieldExportValue(form, h, std::ptr::null_mut(), 0) as usize;
+            let mut buf = vec![0u16; len.div_ceil(2).max(1)];
+            if len > 0 {
+                b.FPDFAnnot_GetFormFieldExportValue(form, h, buf.as_mut_ptr(), (buf.len() * 2) as _);
+            }
+            b.FPDFPage_CloseAnnot(h);
+            b.FORM_OnBeforeClosePage(ph, form);
+            let s = String::from_utf16_lossy(&buf);
+            let s = s.trim_end_matches('\0');
+            (!s.is_empty()).then(|| s.to_string())
+        }
     }
 
     fn field_info_by_id(&self, id: &str) -> Result<FieldInfo, CoreError> {

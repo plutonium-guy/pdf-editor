@@ -28,7 +28,8 @@ fn lists_all_field_kinds() {
     ] {
         assert!(kinds.contains(&want), "missing {want:?} in {kinds:?}");
     }
-    assert_eq!(fs.iter().filter(|f| f.kind == FieldKind::Radio).count(), 3);
+    let radios: Vec<_> = fs.iter().filter(|f| f.kind == FieldKind::Radio).map(|f| f.value.clone()).collect();
+    assert_eq!(radios, vec![Some("S".into()), Some("M".into()), Some("L".into())], "radio value = its export value");
     assert_eq!(by_name(&fs, "color").options, vec!["Red", "Green", "Blue"]);
     assert_eq!(by_name(&fs, "fruit").options, vec!["Apple", "Pear"]);
     assert!(by_name(&fs, "notes").multiline);
@@ -131,7 +132,9 @@ fn flattened_copy_has_no_fields_and_keeps_values() {
 fn field_ids_match_annotation_ids() {
     let mut d = open("annotated.pdf");
     assert!(d.form_fields(0).unwrap().is_empty());
+    assert!(!d.has_form());
     let mut d = open("form.pdf");
+    assert!(d.has_form());
     let a: Vec<String> = fields(&mut d).into_iter().map(|f| f.id).collect();
     let b: Vec<String> = fields(&mut d).into_iter().map(|f| f.id).collect();
     assert_eq!(a, b, "stable across calls");
