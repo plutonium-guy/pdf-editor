@@ -262,6 +262,35 @@ impl PdfDoc {
         self.doc.stamp_text(&items, &style).map_err(js)
     }
 
+    // --- page tools ---
+
+    pub fn crop_pages(&mut self, pages: Vec<u32>, margins: Vec<f32>) -> Result<(), JsError> {
+        let m = <[f32; 4]>::try_from(margins.as_slice()).map_err(|_| js(CoreError::Invalid("bad margins".into())))?;
+        self.doc.crop_pages(&pages, m).map_err(js)
+    }
+
+    pub fn flip_pages(&mut self, pages: Vec<u32>, horizontal: bool) -> Result<(), JsError> {
+        self.doc.flip_pages(&pages, horizontal).map_err(js)
+    }
+
+    pub fn resize_pages(&mut self, pages: Vec<u32>, width: f32, height: f32) -> Result<(), JsError> {
+        self.doc.resize_pages(&pages, (width, height)).map_err(js)
+    }
+
+    pub fn n_up(&self, cols: u8, rows: u8, width: f32, height: f32) -> Result<Vec<u8>, JsError> {
+        self.doc.n_up(cols, rows, (width, height)).map_err(js)
+    }
+
+    pub fn split_pages_in_half(&mut self, pages: Vec<u32>) -> Result<(), JsError> {
+        self.doc.split_pages_in_half(&pages).map_err(js)
+    }
+
+    /// `kinds` empty = all kinds.
+    pub fn remove_annotations(&mut self, kinds: JsValue) -> Result<u32, JsError> {
+        let k: Vec<crate::AnnotKind> = serde_wasm_bindgen::from_value(kinds).map_err(|e| js(CoreError::Invalid(format!("bad kinds: {e}"))))?;
+        self.doc.remove_annotations(if k.is_empty() { None } else { Some(&k) }).map_err(js)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

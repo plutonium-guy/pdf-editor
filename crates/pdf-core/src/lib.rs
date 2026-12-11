@@ -11,6 +11,7 @@ mod forms;
 mod geom;
 mod links;
 mod pages;
+mod pagetools;
 mod redact;
 mod stamp;
 mod text;

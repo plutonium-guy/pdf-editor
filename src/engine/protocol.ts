@@ -216,6 +216,12 @@ export type Request =
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
   | { id: number; op: 'detectFields'; docId: number; page: number }
+  | { id: number; op: 'cropPages'; docId: number; pages: number[]; margins: [number, number, number, number] }
+  | { id: number; op: 'flipPages'; docId: number; pages: number[]; horizontal: boolean }
+  | { id: number; op: 'resizePages'; docId: number; pages: number[]; size: [number, number] }
+  | { id: number; op: 'nUp'; docId: number; cols: number; rows: number; sheet: [number, number] }
+  | { id: number; op: 'splitInHalf'; docId: number; pages: number[] }
+  | { id: number; op: 'removeAnnotations'; docId: number; kinds: AnnotKind[] }
   | { id: number; op: 'stampText'; docId: number; items: { page: number; text: string }[]; style: StampStyle }
   | { id: number; op: 'replaceBytes'; docId: number; bytes: ArrayBuffer; reset: number[] }
   | { id: number; op: 'displayToPdf'; docId: number; page: number; rect: Rect }

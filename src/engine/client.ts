@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { AnnotKind, StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -243,6 +243,34 @@ export class Engine {
 
   linkRestore(id: string): Promise<void> {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
+  }
+
+  /** Crops by display margins [top, right, bottom, left]. */
+  cropPages(pages: number[], margins: [number, number, number, number]): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'cropPages', pages, margins });
+  }
+
+  flipPages(pages: number[], horizontal: boolean): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'flipPages', pages, horizontal });
+  }
+
+  /** New displayed size; content scaled and centred to fit. */
+  resizePages(pages: number[], size: [number, number]): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'resizePages', pages, size });
+  }
+
+  /** A new PDF with cols × rows pages per sheet. */
+  nUp(cols: number, rows: number, sheet: [number, number]): Promise<Uint8Array> {
+    return this.doc<Uint8Array>({ op: 'nUp', cols, rows, sheet });
+  }
+
+  splitInHalf(pages: number[]): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'splitInHalf', pages });
+  }
+
+  /** Empty `kinds` = every kind. Resolves with how many were removed. */
+  removeAnnotations(kinds: AnnotKind[]): Promise<number> {
+    return this.doc<number>({ op: 'removeAnnotations', kinds });
   }
 
   /** Adds text to pages as page content (watermark, header/footer, page numbers, Bates). */
