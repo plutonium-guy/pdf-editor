@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { DocInfo, EngineError, OutlineItem, Request, Response, ReadyMessage, SearchResult } from './protocol';
+import type { AnnotData, AnnotInfo, DocInfo, EngineError, OutlineItem, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -121,7 +121,44 @@ export class Engine {
     return this.doc<OutlineItem[]>({ op: 'outline' });
   }
 
-  save(): Promise<Uint8Array> {
-    return this.doc<Uint8Array>({ op: 'save' });
+  /** Removes deleted foreign annotations for good, then serializes. */
+  save(): Promise<SaveResult> {
+    return this.doc<SaveResult>({ op: 'save' });
+  }
+
+  annotList(page: number): Promise<AnnotInfo[]> {
+    return this.doc<AnnotInfo[]>({ op: 'annotList', page });
+  }
+
+  /** `id` reuses a previous id (undo of a delete). Resolves with the annotation's id. */
+  annotCreate(page: number, data: AnnotData, id?: string): Promise<string> {
+    return this.doc<string>({ op: 'annotCreate', page, data, annotId: id });
+  }
+
+  /** Own annotations only; rejects with `invalid` for foreign ones. */
+  annotUpdate(id: string, data: AnnotData): Promise<void> {
+    return this.doc<void>({ op: 'annotUpdate', annotId: id, data });
+  }
+
+  annotDelete(id: string): Promise<void> {
+    return this.doc<void>({ op: 'annotDelete', annotId: id });
+  }
+
+  /** Un-deletes a foreign annotation (not yet purged by a save). */
+  annotRestore(id: string): Promise<void> {
+    return this.doc<void>({ op: 'annotRestore', annotId: id });
+  }
+
+  annotMove(id: string, rect: Rect): Promise<void> {
+    return this.doc<void>({ op: 'annotMove', annotId: id, rect });
+  }
+
+  annotSetContents(id: string, text: string): Promise<void> {
+    return this.doc<void>({ op: 'annotSetContents', annotId: id, text });
+  }
+
+  /** One rect per text line between two display points on `page`. */
+  textRectsBetween(page: number, from: Point, to: Point): Promise<Rect[]> {
+    return this.doc<Rect[]>({ op: 'textRectsBetween', page, from, to });
   }
 }

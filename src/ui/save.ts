@@ -9,7 +9,7 @@ export async function saveDocument(app: App): Promise<void> {
   // security handler), so no warning is needed.
   let bytes: Uint8Array;
   try {
-    bytes = await (await app.getEngine()).save();
+    bytes = (await (await app.getEngine()).save()).bytes;
   } catch (e) {
     showToast(`Couldn't save: ${(e as { message?: string }).message ?? e}`, 'error');
     return;

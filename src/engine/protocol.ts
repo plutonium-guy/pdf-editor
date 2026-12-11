@@ -42,13 +42,74 @@ export interface OutlineItem {
   children: OutlineItem[];
 }
 
+export type Rect = [number, number, number, number];
+export type Point = [number, number];
+
+export type AnnotKind =
+  | 'highlight' | 'underline' | 'strikeout' | 'ink' | 'rect' | 'ellipse' | 'line' | 'arrow'
+  | 'note' | 'text' | 'stamp' | 'image' | 'other';
+
+/** RGBA8 pixels, row-major. */
+export interface ImageData {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+}
+
+/** Everything needed to (re)build an annotation this editor creates. Geometry in display points. */
+export interface AnnotData {
+  kind: AnnotKind;
+  /** rect / ellipse / note / text / stamp / image bounds */
+  rect: Rect | null;
+  /** highlight / underline / strikeout line boxes */
+  rects: Rect[];
+  /** ink strokes; line / arrow = one 2-point path */
+  paths: Point[][];
+  /** "#rrggbb" */
+  color: string;
+  /** 0–1 */
+  opacity: number;
+  width: number;
+  fill: string | null;
+  text: string | null;
+  fontSize: number | null;
+  /** Never returned by annotList (kept engine-side). */
+  image?: ImageData;
+}
+
+export interface AnnotInfo {
+  id: string;
+  page: number;
+  kind: AnnotKind;
+  rect: Rect;
+  /** Created in this session (restylable); foreign ones can only move, be deleted, or get comments. */
+  own: boolean;
+  data: AnnotData | null;
+  contents: string | null;
+  author: string | null;
+}
+
+export interface SaveResult {
+  bytes: Uint8Array;
+  /** Ids of deleted foreign annotations that the save physically removed. */
+  purged: string[];
+}
+
 export type Request =
   | { id: number; op: 'open'; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'close'; docId: number }
   | { id: number; op: 'render'; docId: number; index: number; scale: number }
   | { id: number; op: 'search'; docId: number; query: string; caseSensitive: boolean; limit: number }
   | { id: number; op: 'outline'; docId: number }
-  | { id: number; op: 'save'; docId: number };
+  | { id: number; op: 'save'; docId: number }
+  | { id: number; op: 'annotList'; docId: number; page: number }
+  | { id: number; op: 'annotCreate'; docId: number; page: number; data: AnnotData; annotId?: string }
+  | { id: number; op: 'annotUpdate'; docId: number; annotId: string; data: AnnotData }
+  | { id: number; op: 'annotDelete'; docId: number; annotId: string }
+  | { id: number; op: 'annotRestore'; docId: number; annotId: string }
+  | { id: number; op: 'annotMove'; docId: number; annotId: string; rect: Rect }
+  | { id: number; op: 'annotSetContents'; docId: number; annotId: string; text: string }
+  | { id: number; op: 'textRectsBetween'; docId: number; page: number; from: Point; to: Point };
 
 export type Response =
   | { id: number; ok: true; value: unknown }
