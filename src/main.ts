@@ -13,6 +13,7 @@ import { ObjectEdits } from './edit/objects';
 import { FieldCreator } from './ui/forms/create';
 import { FieldEditor } from './ui/forms/edit';
 import { FieldDetector } from './ui/forms/detect';
+import { DocTools } from './ui/doc/tools';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -61,6 +62,7 @@ if ('launchQueue' in window) {
 
 setupViewTools(app, viewer, { onSearch: () => search.open() });
 setupSave(app);
+new DocTools(app);
 
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;

@@ -11,6 +11,8 @@ import { showToast } from './toast';
 export interface OpenDoc {
   name: string;
   info: DocInfo;
+  /** The password it was opened with (needed to remove protection). */
+  password?: string;
 }
 
 /** docChanged: same document, its pages changed (page operation or its undo). */
@@ -69,6 +71,8 @@ export class App {
   addFiles: ((files: File[]) => Promise<void>) | null = null;
   /** Whether the latest docChanged moved/resized pages (false: same pages, e.g. form undo). */
   lastReloadChangedPages = true;
+  /** Repairs damaged PDF bytes (set by the document tools; qpdf loads only when used). */
+  repair: ((bytes: ArrayBuffer) => Promise<ArrayBuffer>) | null = null;
   /** Asked before saving; resolves false to cancel the save (set by the Redact tab). */
   beforeSave: (() => Promise<boolean>) | null = null;
 
@@ -229,10 +233,12 @@ export class App {
     try {
       const engine = await this.getEngine();
       /** Opens with the engine; discards the result if this open was abandoned meanwhile. */
+      let openedWith: string | undefined;
       const tryOpen = async (pw?: string): Promise<DocInfo | null> => {
         const bytes = await file.arrayBuffer();
         if (stale()) return null;
         const info = await engine.open(bytes, pw);
+        openedWith = pw;
         if (stale()) {
           void engine.close(info.docId);
           return null;
@@ -245,6 +251,29 @@ export class App {
       } catch (e) {
         const err = e as EngineError;
         if (stale()) return false;
+        if (err.code === 'corrupt' && this.repair) {
+          this.openingEl.hidden = true;
+          const go = await confirmDialog({
+            title: 'This PDF looks damaged',
+            body: 'It can’t be opened as it is. Try to repair it? (The repair runs on this device.)',
+            confirm: 'Try to repair',
+          });
+          if (!go || stale()) return false;
+          try {
+            const fixed = await this.repair(await file.arrayBuffer());
+            const info2 = await engine.open(fixed);
+            if (stale()) {
+              void engine.close(info2.docId);
+              return false;
+            }
+            this.adopt(engine, file.name, info2);
+            showToast('Repaired. Check the pages, then save a copy.');
+            return true;
+          } catch {
+            showToast('This PDF couldn’t be repaired.', 'error');
+            return false;
+          }
+        }
         if (err.code !== 'password_required') {
           showToast(openErrorMessage(err), 'error');
           return false;
@@ -269,18 +298,18 @@ export class App {
         if (!ok) cancelled = true; // an attempt still in flight will see this and discard its result
       }
       if (!info || stale()) return false;
-      this.adopt(engine, file.name, info);
+      this.adopt(engine, file.name, info, openedWith);
       return true;
     } finally {
       if (token === this.openSeq) this.openingEl.hidden = true;
     }
   }
 
-  private adopt(engine: Engine, name: string, info: DocInfo): void {
+  private adopt(engine: Engine, name: string, info: DocInfo, password?: string): void {
     const previous = this.doc?.info.docId;
     engine.activate(info.docId);
     if (previous !== undefined && previous !== info.docId) void engine.close(previous);
-    this.doc = { name, info };
+    this.doc = { name, info, password };
     this.history.clear();
     this.titleEl.textContent = name;
     this.titleEl.title = name;

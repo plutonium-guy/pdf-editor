@@ -242,6 +242,11 @@ impl PdfDoc {
         Ok(self.doc.has_form())
     }
 
+    /// Protect / unlock / repair: the new bytes open with `password`.
+    pub fn replace_bytes_with_password(&mut self, bytes: Vec<u8>, password: Option<String>) -> Result<(), JsError> {
+        self.doc.replace_bytes_with_password(bytes, password).map_err(js)
+    }
+
     pub fn display_to_pdf(&self, page: u32, rect: Vec<f32>) -> Result<Vec<f32>, JsError> {
         let r = <[f32; 4]>::try_from(rect.as_slice()).map_err(|_| js(CoreError::Invalid("bad rect".into())))?;
         Ok(self.doc.display_to_pdf(page, r).map_err(js)?.to_vec())

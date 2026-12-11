@@ -38,6 +38,7 @@ interface PdfDoc {
   detect_fields(page: number): unknown;
   replace_bytes(bytes: Uint8Array, reset: Uint32Array): boolean;
   display_to_pdf(page: number, rect: Float32Array): Float32Array;
+  replace_bytes_with_password(bytes: Uint8Array, password: string | undefined): void;
   text_objects(page: number): unknown;
   text_object_at(page: number, x: number, y: number): unknown;
   text_edit(page: number, index: number, edit: unknown): void;
@@ -248,6 +249,11 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       const doc = requireDoc(req.docId);
       const hasForm = doc.replace_bytes(new Uint8Array(req.bytes), new Uint32Array(req.reset));
       return [{ hasForm, pageSizes: sizesOf(doc) }, []];
+    }
+    case 'replaceBytesWithPassword': {
+      const doc = requireDoc(req.docId);
+      doc.replace_bytes_with_password(new Uint8Array(req.bytes), req.password);
+      return [sizesOf(doc), []];
     }
     case 'displayToPdf':
       return [[...requireDoc(req.docId).display_to_pdf(req.page, new Float32Array(req.rect))], []];

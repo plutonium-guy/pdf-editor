@@ -5,7 +5,7 @@ import { showToast } from './toast';
 export const saveSettings = { flatten: false };
 
 /** Downloads the current document as "{same name}.pdf". */
-export async function saveDocument(app: App): Promise<void> {
+export async function saveDocument(app: App, opts: { transform?: (bytes: Uint8Array) => Promise<Uint8Array> } = {}): Promise<void> {
   const doc = app.doc;
   if (!doc) return;
   if (app.beforeSave && !(await app.beforeSave())) return;
@@ -28,6 +28,14 @@ export async function saveDocument(app: App): Promise<void> {
   } catch (e) {
     showToast(`Couldn't save: ${(e as { message?: string }).message ?? e}`, 'error');
     return;
+  }
+  if (opts.transform) {
+    try {
+      bytes = await opts.transform(bytes);
+    } catch (e) {
+      showToast(`Couldn't finish: ${(e as { message?: string }).message ?? e}`, 'error');
+      return;
+    }
   }
   downloadBytes(bytes, /\.pdf$/i.test(doc.name) ? doc.name : `${doc.name}.pdf`);
   if (flatten) showToast('Saved with form fields flattened');

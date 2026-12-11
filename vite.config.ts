@@ -72,6 +72,8 @@ export default defineConfig(({ command }) => {
   return {
   base: './',
   define: { __ENGINE_DIR__: JSON.stringify(engineDir) },
+  // Lazily imported libraries: pre-bundle them so first use doesn't reload the dev page.
+  optimizeDeps: { include: ['pdf-lib', '@neslinesli93/qpdf-wasm'] },
   plugins: [csp(), versionedEngine(engineDir.replace(/\/$/, ''))],
   worker: { format: 'es' },
   build: {

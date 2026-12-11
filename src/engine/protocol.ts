@@ -204,6 +204,7 @@ export type Request =
   | { id: number; op: 'detectFields'; docId: number; page: number }
   | { id: number; op: 'replaceBytes'; docId: number; bytes: ArrayBuffer; reset: number[] }
   | { id: number; op: 'displayToPdf'; docId: number; page: number; rect: Rect }
+  | { id: number; op: 'replaceBytesWithPassword'; docId: number; bytes: ArrayBuffer; password?: string }
   | { id: number; op: 'textObjects'; docId: number; page: number }
   | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
   | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }

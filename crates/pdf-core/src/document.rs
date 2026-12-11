@@ -47,6 +47,10 @@ impl<'a> Document<'a> {
         self.password.as_deref()
     }
 
+    pub(crate) fn set_password(&mut self, password: Option<String>) {
+        self.password = password;
+    }
+
     pub fn page_count(&self) -> u32 {
         self.doc.pages().len() as u32
     }

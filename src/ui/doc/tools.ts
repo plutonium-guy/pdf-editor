@@ -1,0 +1,233 @@
+/**
+ * "Document tools" menu (top bar): whole-document operations — compress, protect, remove
+ * password, and (later rounds) watermark, page numbers, bookmarks, metadata…
+ */
+import type { App } from '../app';
+import { icon } from '../icons';
+import { showToast } from '../toast';
+import { runStructural } from '../../edit/structure';
+import { saveDocument } from '../save';
+import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
+
+export interface DocTool {
+  label: string;
+  /** Hidden when false. */
+  when?: () => boolean;
+  run: () => void | Promise<void>;
+}
+
+const qpdf = () => import('../../edit/qpdf').then((m) => m.runQpdf);
+
+const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+export class DocTools {
+  private tools: DocTool[] = [];
+  private menu: HTMLElement | null = null;
+  readonly button: HTMLButtonElement;
+
+  constructor(private app: App) {
+    this.button = document.createElement('button');
+    this.button.type = 'button';
+    this.button.className = 'btn';
+    this.button.innerHTML = `${icon('file')}<span>Tools</span>`;
+    this.button.setAttribute('aria-label', 'Document tools');
+    this.button.setAttribute('aria-haspopup', 'menu');
+    this.button.title = 'Document tools';
+    this.button.disabled = true;
+    this.button.addEventListener('click', () => this.toggle());
+    app.saveButton.before(this.button);
+    app.on('docOpened', () => (this.button.disabled = false));
+    app.on('docClosed', () => (this.button.disabled = true));
+    app.repair = async (bytes) => {
+      const out = await (await qpdf())([], new Uint8Array(bytes));
+      return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+    };
+
+    this.add({ label: 'Compress…', run: () => this.compress() });
+    this.add({ label: 'Protect with password…', when: () => !this.app.doc?.info.encrypted, run: () => this.protect() });
+    this.add({ label: 'Remove password', when: () => !!this.app.doc?.info.encrypted, run: () => this.unlock() });
+  }
+
+  add(tool: DocTool): void {
+    this.tools.push(tool);
+  }
+
+  private toggle(): void {
+    if (this.menu) return this.close();
+    const menu = document.createElement('div');
+    menu.className = 'menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Document tools');
+    for (const t of this.tools.filter((t) => t.when?.() ?? true)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'menu-item';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = t.label;
+      b.addEventListener('click', () => {
+        this.close();
+        void Promise.resolve(t.run()).catch((e) => showToast(`${t.label.replace(/…$/, '')} failed: ${(e as Error).message ?? e}`, 'error'));
+      });
+      menu.append(b);
+    }
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        this.close();
+        this.button.focus();
+      }
+    });
+    const r = this.button.getBoundingClientRect();
+    menu.style.right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    document.body.append(menu);
+    this.menu = menu;
+    (menu.firstElementChild as HTMLElement | null)?.focus();
+    const outside = (e: PointerEvent) => {
+      if (this.menu && !this.menu.contains(e.target as Node) && e.target !== this.button) this.close();
+      else if (this.menu) window.addEventListener('pointerdown', outside, { once: true });
+    };
+    setTimeout(() => window.addEventListener('pointerdown', outside, { once: true }));
+  }
+
+  private close(): void {
+    this.menu?.remove();
+    this.menu = null;
+  }
+
+  /** Saves a compressed copy (never bigger than the normal save). */
+  private async compress(): Promise<void> {
+    const run = await qpdf();
+    await saveDocument(this.app, {
+      transform: async (bytes) => {
+        const out = await run(compressArgs(), bytes);
+        if (out.length >= bytes.length) {
+          showToast(`Already compact (${size(bytes.length)}).`);
+          return bytes;
+        }
+        showToast(`Compressed: ${size(bytes.length)} → ${size(out.length)} (−${Math.round((1 - out.length / bytes.length) * 100)}%).`);
+        return out;
+      },
+    });
+  }
+
+  private async protect(): Promise<void> {
+    const p = await protectDialog();
+    if (!p) return;
+    const run = await qpdf();
+    await runStructural(this.app, 'Protect with password', async (e) => {
+      const out = await run(protectArgs(p), await e.exportBytes());
+      await e.replaceBytesWithPassword(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer, p.userPassword);
+    }, { pagesChanged: false });
+    if (this.app.doc) {
+      this.app.doc.info.encrypted = true;
+      this.app.doc.password = p.userPassword;
+    }
+    showToast('Protected. Saving keeps the password.');
+  }
+
+  private async unlock(): Promise<void> {
+    const doc = this.app.doc;
+    if (!doc) return;
+    const pw = doc.password ?? (await askText('Remove password', 'Enter the current password'));
+    if (pw === null) return;
+    const run = await qpdf();
+    await runStructural(this.app, 'Remove password', async (e) => {
+      const out = await run(unlockArgs(pw), await e.exportBytes());
+      await e.replaceBytesWithPassword(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer);
+    }, { pagesChanged: false });
+    doc.info.encrypted = false;
+    doc.password = undefined;
+    showToast('Password removed. Save to keep an unprotected copy.');
+  }
+}
+
+function protectDialog(): Promise<Protection | null> {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialog';
+  dlg.setAttribute('aria-labelledby', 'protect-t');
+  dlg.innerHTML = `
+    <form method="dialog" class="dialog-body" novalidate>
+      <h2 id="protect-t">Protect with password</h2>
+      <p class="muted small">Anyone opening the saved file will need this password. It's applied here, on your device.</p>
+      <label class="field"><span>Password</span><input class="text-input" type="password" aria-label="Password" autocomplete="new-password"></label>
+      <label class="field"><span>Confirm password</span><input class="text-input" type="password" aria-label="Confirm password" autocomplete="new-password"></label>
+      <div class="field-checks">
+        <label><input type="checkbox" checked aria-label="Allow printing"> Allow printing</label>
+        <label><input type="checkbox" checked aria-label="Allow copying text"> Allow copying text</label>
+        <label><input type="checkbox" checked aria-label="Allow editing"> Allow editing</label>
+        <label><input type="checkbox" checked aria-label="Allow filling forms"> Allow filling forms</label>
+        <label><input type="checkbox" checked aria-label="Allow comments"> Allow comments</label>
+      </div>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-v="cancel">Cancel</button>
+        <button type="submit" class="btn primary">Protect</button>
+      </div>
+    </form>`;
+  const q = (l: string) => dlg.querySelector<HTMLInputElement>(`[aria-label="${l}"]`)!;
+  const error = dlg.querySelector<HTMLElement>('.form-error')!;
+  document.body.append(dlg);
+  return new Promise((resolve) => {
+    const done = (v: Protection | null) => {
+      dlg.close();
+      dlg.remove();
+      resolve(v);
+    };
+    dlg.querySelector('[data-v=cancel]')!.addEventListener('click', () => done(null));
+    dlg.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      done(null);
+    });
+    dlg.querySelector('form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const pw = q('Password').value;
+      const show = (m: string) => {
+        error.textContent = m;
+        error.hidden = false;
+      };
+      if (pw.length < 4) return show('Use at least 4 characters.');
+      if (pw !== q('Confirm password').value) return show('The passwords don’t match.');
+      done({
+        userPassword: pw,
+        ownerPassword: '',
+        print: q('Allow printing').checked,
+        copy: q('Allow copying text').checked,
+        edit: q('Allow editing').checked,
+        forms: q('Allow filling forms').checked,
+        annotate: q('Allow comments').checked,
+      });
+    });
+    dlg.showModal();
+    q('Password').focus();
+  });
+}
+
+function askText(title: string, label: string): Promise<string | null> {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialog';
+  dlg.setAttribute('aria-label', title);
+  dlg.innerHTML = `<form method="dialog" class="dialog-body"><h2></h2><label class="field"><span></span><input class="text-input" type="password"></label><div class="dialog-actions"><button type="button" class="btn" data-v="cancel">Cancel</button><button type="submit" class="btn primary">OK</button></div></form>`;
+  dlg.querySelector('h2')!.textContent = title;
+  dlg.querySelector('.field span')!.textContent = label;
+  const input = dlg.querySelector('input')!;
+  input.setAttribute('aria-label', label);
+  document.body.append(dlg);
+  return new Promise((resolve) => {
+    const done = (v: string | null) => {
+      dlg.close();
+      dlg.remove();
+      resolve(v);
+    };
+    dlg.querySelector('[data-v=cancel]')!.addEventListener('click', () => done(null));
+    dlg.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      done(null);
+    });
+    dlg.querySelector('form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      done(input.value);
+    });
+    dlg.showModal();
+    input.focus();
+  });
+}

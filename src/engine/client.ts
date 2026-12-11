@@ -261,6 +261,11 @@ export class Engine {
     return this.doc({ op: 'replaceBytes', bytes, reset }, [bytes]);
   }
 
+  /** Swaps in bytes that open with `password` (protect / unlock / repair). */
+  replaceBytesWithPassword(bytes: ArrayBuffer, password?: string): Promise<PageSizes> {
+    return this.doc<PageSizes>({ op: 'replaceBytesWithPassword', bytes, password }, [bytes]);
+  }
+
   /** Display rect → PDF user space [x, y, w, h] (bottom-left origin). */
   displayToPdf(page: number, rect: Rect): Promise<Rect> {
     return this.doc<Rect>({ op: 'displayToPdf', page, rect });
