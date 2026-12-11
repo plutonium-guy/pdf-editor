@@ -38,7 +38,7 @@ interface PdfDoc {
   detect_fields(page: number): unknown;
   stamp_text(items: unknown, style: unknown): void;
   page_images(page: number): PageImage[];
-  grayscale(pages: Uint32Array, rasterize: boolean): void;
+  grayscale(pages: Uint32Array, rasterize: boolean): Uint32Array;
   crop_pages(pages: Uint32Array, margins: Float32Array): void;
   flip_pages(pages: Uint32Array, horizontal: boolean): void;
   resize_pages(pages: Uint32Array, w: number, h: number): void;
@@ -253,8 +253,7 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [imgs, imgs.map((i) => i.bytes.buffer as ArrayBuffer)];
     }
     case 'grayscale':
-      requireDoc(req.docId).grayscale(new Uint32Array(req.pages), req.rasterize);
-      return [null, []];
+      return [Array.from(requireDoc(req.docId).grayscale(new Uint32Array(req.pages), req.rasterize)), []];
     case 'cropPages':
       requireDoc(req.docId).crop_pages(new Uint32Array(req.pages), new Float32Array(req.margins));
       return [sizesOf(requireDoc(req.docId)), []];

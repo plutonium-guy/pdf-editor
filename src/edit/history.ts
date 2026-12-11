@@ -51,7 +51,16 @@ export class History {
   }
 
   markClean(): void {
-    this.clean = this.position;
+    this.markCleanAt(this.position);
+  }
+
+  /** The current point in history, for `markCleanAt` once a save really completes. */
+  checkpoint(): number {
+    return this.position;
+  }
+
+  markCleanAt(point: number): void {
+    this.clean = point;
     this.emit();
   }
 

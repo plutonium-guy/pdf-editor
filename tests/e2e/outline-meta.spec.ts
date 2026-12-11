@@ -66,3 +66,34 @@ test('after applying redactions, offers to remove bookmarks and properties', asy
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', /document details/i);
   await expect(page.getByRole('tab', { name: 'Outline' })).toBeHidden();
 });
+
+test('apply and save offers the cleanup before the file is saved', async ({ page }) => {
+  await openFixture(page, 'outline.pdf');
+  await page.getByRole('tab', { name: 'Redact' }).click();
+  await drag(page, 0, [[60, 60], [300, 120]]);
+  const events: string[] = [];
+  page.on('download', () => events.push('download'));
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('dialog', { name: /not applied/ }).getByRole('button', { name: 'Apply and save' }).click();
+  await page.getByRole('dialog', { name: 'Also clean up document details?' }).waitFor();
+  events.push('cleanup offered');
+  await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('dialog', { name: 'Also clean up document details?' }).getByRole('button', { name: 'Remove them' }).click(),
+  ]);
+  expect(events).toEqual(['cleanup offered', 'download']);
+});
+
+test('redacting a protected file says details were not checked', async ({ page }) => {
+  await page.goto('/');
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/encrypted.pdf');
+  const pw = page.getByRole('dialog', { name: 'This PDF is password-protected' });
+  await pw.getByLabel('Password').fill('secret');
+  await pw.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  await page.getByRole('tab', { name: 'Redact' }).click();
+  await drag(page, 0, [[60, 60], [300, 120]]);
+  await page.getByRole('toolbar').getByRole('button', { name: /Apply redactions/ }).click();
+  await page.getByRole('dialog', { name: /^Apply 1 redaction/ }).getByRole('button', { name: 'Apply redactions' }).click();
+  await expect(page.getByTestId('toast')).toContainText('weren’t checked');
+});

@@ -286,7 +286,8 @@ impl PdfDoc {
         Ok(arr.into())
     }
 
-    pub fn grayscale(&mut self, pages: Vec<u32>, rasterize: bool) -> Result<(), JsError> {
+    /// Returns the pages left in colour because recolouring would move their text.
+    pub fn grayscale(&mut self, pages: Vec<u32>, rasterize: bool) -> Result<Vec<u32>, JsError> {
         self.doc.grayscale(&pages, rasterize).map_err(js)
     }
 

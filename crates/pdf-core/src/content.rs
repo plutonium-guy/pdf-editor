@@ -197,7 +197,7 @@ impl Document<'_> {
 
     /// Reloads the document from `bytes` (same password). Annotation ids are unaffected:
     /// text edits never touch annotations.
-    fn reload_from(&mut self, bytes: Vec<u8>) -> Result<(), CoreError> {
+    pub(crate) fn reload_from(&mut self, bytes: Vec<u8>) -> Result<(), CoreError> {
         self.doc = crate::document::load(self.pdfium, bytes, self.password())?;
         self.fonts.reset_tokens();
         Ok(())

@@ -7,6 +7,16 @@ use crate::{AnnotKind, Document};
 use pdfium_render::prelude::*;
 
 impl Document<'_> {
+    /// Applies `m` to the page's content and its annotations (links, comments, form fields).
+    /// Must be the last call on `page`: see `PdfPage::transform`.
+    fn transform_page(&self, page: &mut PdfPage, m: [f32; 6]) -> Result<(), CoreError> {
+        let [a, b, c, d, e, f] = m.map(f64::from);
+        // SAFETY: the page handle is live (the page is loaded and not yet transformed).
+        unsafe { self.doc.bindings().FPDFPage_TransformAnnots(page.page_handle(), a, b, c, d, e, f) };
+        page.transform(m[0], m[1], m[2], m[3], m[4], m[5])?;
+        Ok(())
+    }
+
     /// Crops pages by margins `[top, right, bottom, left]` in display points.
     pub fn crop_pages(&mut self, pages: &[u32], margins: [f32; 4]) -> Result<(), CoreError> {
         let [t, r, b, l] = margins;
@@ -32,11 +42,12 @@ impl Document<'_> {
             let quarter = matches!(page.rotation()?, PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270);
             let across_x = horizontal != quarter; // a rotated page's display x is its page y
             let b = page.boundaries().crop().or_else(|_| page.boundaries().media())?.bounds;
-            if across_x {
-                page.transform(-1.0, 0.0, 0.0, 1.0, b.left().value + b.right().value, 0.0)?;
+            let m = if across_x {
+                [-1.0, 0.0, 0.0, 1.0, b.left().value + b.right().value, 0.0]
             } else {
-                page.transform(1.0, 0.0, 0.0, -1.0, 0.0, b.bottom().value + b.top().value)?;
-            }
+                [1.0, 0.0, 0.0, -1.0, 0.0, b.bottom().value + b.top().value]
+            };
+            self.transform_page(&mut page, m)?;
             // transform() writes the content stream itself and reloads the page.
         }
         Ok(())
@@ -59,7 +70,7 @@ impl Document<'_> {
             page.boundaries_mut().set_crop(full)?;
             // Last: transform() reloads the page, leaving its boundaries/objects collections
             // holding a closed handle — the page mustn't be used through them afterwards.
-            page.transform(s, 0.0, 0.0, s, -s * l + (w - s * w0) / 2.0, -s * bo + (h - s * h0) / 2.0)?;
+            self.transform_page(&mut page, [s, 0.0, 0.0, s, -s * l + (w - s * w0) / 2.0, -s * bo + (h - s * h0) / 2.0])?;
         }
         Ok(())
     }

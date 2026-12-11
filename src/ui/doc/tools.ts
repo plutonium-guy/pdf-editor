@@ -152,7 +152,12 @@ export class DocTools {
     if (!v) return;
     const pages = [...Array(doc.info.pageCount).keys()];
     const rasterize = v.mode === 'raster';
-    await runStructural(this.app, 'Convert to greyscale', (en) => en.grayscale(pages, rasterize), rasterize ? {} : { pagesChanged: false });
+    let skipped: number[] = [];
+    await runStructural(this.app, 'Convert to greyscale', async (en) => void (skipped = await en.grayscale(pages, rasterize)), rasterize ? {} : { pagesChanged: false });
+    if (skipped.length) {
+      const list = skipped.length > 6 ? `${skipped.length} pages` : `page${skipped.length === 1 ? '' : 's'} ${skipped.map((p) => p + 1).join(', ')}`;
+      showToast(`Kept colour on ${list}: recolouring would have moved the text there. Use “Convert everything to greyscale images” for those.`);
+    }
   }
 
   private async bookmarks(): Promise<void> {
@@ -186,7 +191,11 @@ export class DocTools {
   /** After redaction: bookmarks and properties can still hold the removed text. */
   async offerCleanup(): Promise<void> {
     const objects = this.objects;
-    if (!objects || this.app.doc?.info.encrypted) return;
+    if (!objects) return;
+    if (this.app.doc?.info.encrypted) {
+      showToast('Bookmarks and document properties weren’t checked for the redacted text because this file is password-protected. Remove the password, then check them under Document tools.');
+      return;
+    }
     const lib = await objects.load();
     const pdf = await lib.PDFDocument.load(await (await this.app.getEngine()).exportBytes(), { updateMetadata: false });
     const hasOutline = !!pdf.catalog.get(lib.PDFName.of('Outlines'));
@@ -218,12 +227,26 @@ export class DocTools {
     await runStructural(this.app, label, (en) => en.stampText(job.items, job.style), { pagesChanged: false });
   }
 
+  /** Undo-aware protection state: the step sets it, undo puts back what was there. */
+  private protection(encrypted: boolean, password: string | undefined) {
+    const doc = this.app.doc!;
+    const before = { encrypted: doc.info.encrypted, password: doc.password };
+    const set = (v: { encrypted: boolean; password: string | undefined }) => {
+      if (this.app.doc !== doc) return;
+      doc.info.encrypted = v.encrypted;
+      doc.password = v.password;
+    };
+    return { done: () => set({ encrypted, password }), undone: () => set(before) };
+  }
+
   /** Saves a compressed copy (never bigger than the normal save). */
   private async compress(): Promise<void> {
     const run = await qpdf();
+    const pw = this.app.doc?.password;
     await saveDocument(this.app, {
       transform: async (bytes) => {
-        const out = await run(compressArgs(), bytes);
+        // With the open password qpdf keeps the file's encryption as it is.
+        const out = await run([...(pw ? [`--password=${pw}`] : []), ...compressArgs()], bytes);
         if (out.length >= bytes.length) {
           showToast(`Already compact (${size(bytes.length)}).`);
           return bytes;
@@ -241,11 +264,7 @@ export class DocTools {
     await runStructural(this.app, 'Protect with password', async (e) => {
       const out = await run(protectArgs(p), await e.exportBytes());
       await e.replaceBytesWithPassword(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer, p.userPassword);
-    }, { pagesChanged: false });
-    if (this.app.doc) {
-      this.app.doc.info.encrypted = true;
-      this.app.doc.password = p.userPassword;
-    }
+    }, { pagesChanged: false, effects: this.protection(true, p.userPassword) });
     showToast('Protected. Saving keeps the password.');
   }
 
@@ -258,9 +277,7 @@ export class DocTools {
     await runStructural(this.app, 'Remove password', async (e) => {
       const out = await run(unlockArgs(pw), await e.exportBytes());
       await e.replaceBytesWithPassword(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer);
-    }, { pagesChanged: false });
-    doc.info.encrypted = false;
-    doc.password = undefined;
+    }, { pagesChanged: false, effects: this.protection(false, undefined) });
     showToast('Password removed. Save to keep an unprotected copy.');
   }
 }

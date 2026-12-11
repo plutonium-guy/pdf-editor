@@ -250,9 +250,10 @@ export class Engine {
     return this.doc<PageImage[]>({ op: 'pageImages', page });
   }
 
-  /** Recolours page content in greyscale, or (rasterize) replaces pages by greyscale images. */
-  grayscale(pages: number[], rasterize: boolean): Promise<void> {
-    return this.doc<void>({ op: 'grayscale', pages, rasterize });
+  /** Recolours page content in greyscale, or (rasterize) replaces pages by greyscale images.
+   * Resolves with the pages left in colour because recolouring would have moved their text. */
+  grayscale(pages: number[], rasterize: boolean): Promise<number[]> {
+    return this.doc<number[]>({ op: 'grayscale', pages, rasterize });
   }
 
   /** Crops by display margins [top, right, bottom, left]. */

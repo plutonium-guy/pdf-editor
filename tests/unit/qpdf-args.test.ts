@@ -10,8 +10,15 @@ describe('qpdf args', () => {
       '--encrypt', 'open', 'own', '256', '--print=none', '--extract=y', '--modify=none', '--form=y', '--annotate=n', '--',
     ]);
   });
-  it('protect: owner password defaults to the user password when empty', () => {
+  it('protect: with every permission allowed, an empty owner password is the open password', () => {
     expect(protectArgs({ userPassword: 'x', ownerPassword: '', print: true, copy: true, edit: true, forms: true, annotate: true }).slice(0, 4)).toEqual(['--encrypt', 'x', 'x', '256']);
+  });
+  it('protect: restricted permissions get a random owner password so they are enforced', () => {
+    const a = protectArgs({ userPassword: 'x', ownerPassword: '', print: false, copy: true, edit: true, forms: true, annotate: true });
+    const b = protectArgs({ userPassword: 'x', ownerPassword: '', print: false, copy: true, edit: true, forms: true, annotate: true });
+    expect(a[2]).not.toBe('x');
+    expect(a[2]).toMatch(/^[0-9a-f]{32}$/);
+    expect(a[2]).not.toBe(b[2]);
   });
   it('unlock', () => {
     expect(unlockArgs('pw')).toEqual(['--password=pw', '--decrypt']);

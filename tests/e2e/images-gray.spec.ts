@@ -44,3 +44,10 @@ test('grayscale', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect.poll(() => colourful(page)).toBeGreaterThan(1000);
 });
+
+test('grayscale leaves pages whose text would move', async ({ page }) => {
+  await openFixture(page, 'real-text.pdf');
+  await tool(page, 'Grayscale…');
+  await page.getByRole('dialog', { name: 'Convert to greyscale' }).getByRole('button', { name: 'Convert' }).click();
+  await expect(page.getByTestId('toast')).toContainText('Kept colour on page 1');
+});

@@ -73,3 +73,33 @@ fn remove_annotations_by_kind() {
     assert_eq!(d.remove_annotations(None).unwrap(), 1);
     assert!(d.annot_list(0).unwrap().is_empty());
 }
+
+fn annot_rects(d: &mut pdf_core::Document) -> Vec<[f32; 4]> {
+    d.annot_list(0).unwrap().into_iter().map(|a| a.rect).collect()
+}
+
+#[test]
+fn resize_moves_annotations_with_the_content() {
+    let mut d = open("annotated.pdf");
+    assert_close(d.page_size(0).unwrap(), (612.0, 792.0));
+    let before = annot_rects(&mut d);
+    d.resize_pages(&[0], (306.0, 396.0)).unwrap();
+    let after = annot_rects(&mut d);
+    assert_eq!(before.len(), after.len());
+    for (b, a) in before.iter().zip(&after) {
+        for k in 0..4 {
+            assert!((b[k] / 2.0 - a[k]).abs() < 1.0, "{b:?} -> {a:?}");
+        }
+    }
+}
+
+#[test]
+fn flip_mirrors_annotations() {
+    let mut d = open("annotated.pdf");
+    let before = annot_rects(&mut d);
+    d.flip_pages(&[0], true).unwrap();
+    let after = annot_rects(&mut d);
+    for (b, a) in before.iter().zip(&after) {
+        assert!((612.0 - (b[0] + b[2]) - a[0]).abs() < 1.0 && (b[1] - a[1]).abs() < 1.0, "{b:?} -> {a:?}");
+    }
+}

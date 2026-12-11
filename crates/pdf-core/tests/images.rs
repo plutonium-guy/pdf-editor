@@ -46,3 +46,17 @@ fn grayscale_rasterized_covers_annotations() {
     assert_eq!(colourful(&d.render(0, 1.0).unwrap()), 0);
     assert!(d.annot_list(0).unwrap().is_empty());
 }
+
+#[test]
+fn grayscale_never_moves_text() {
+    let mut d = open("real-text.pdf");
+    let before: Vec<_> = d.text_objects(0).unwrap().into_iter().map(|o| (o.index, o.rect)).collect();
+    let skipped = d.grayscale(&[0], false).unwrap();
+    assert_eq!(skipped, vec![0], "a page whose text would move is left alone and reported");
+    let mut r = open_bytes(d.save().unwrap());
+    let after: Vec<_> = r.text_objects(0).unwrap().into_iter().map(|o| (o.index, o.rect)).collect();
+    for ((i, a), (_, b)) in before.iter().zip(&after) {
+        assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.6), "object {i} moved: {a:?} -> {b:?}");
+    }
+    assert!(open("scan.pdf").grayscale(&[0], false).unwrap().is_empty());
+}

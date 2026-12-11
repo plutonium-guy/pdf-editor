@@ -15,6 +15,7 @@ export async function saveDocument(app: App, opts: { transform?: (bytes: Uint8Ar
   const active = document.activeElement as HTMLElement | null;
   if (active && app.root.contains(active) && active.matches('textarea, input[type=text]')) active.blur();
   let bytes: Uint8Array;
+  let point = 0;
   const flatten = saveSettings.flatten && doc.info.hasForm;
   try {
     const engine = await app.getEngine();
@@ -22,7 +23,7 @@ export async function saveDocument(app: App, opts: { transform?: (bytes: Uint8Ar
       const saved = await engine.save({ flatten });
       // Deleted foreign annotations are gone from the file now; their undo entries can't apply.
       app.history.dropIds(saved.purged);
-      app.markSaved();
+      point = app.history.checkpoint();
       return saved.bytes;
     });
   } catch (e) {
@@ -38,6 +39,8 @@ export async function saveDocument(app: App, opts: { transform?: (bytes: Uint8Ar
     }
   }
   downloadBytes(bytes, /\.pdf$/i.test(doc.name) ? doc.name : `${doc.name}.pdf`);
+  // Only now is the document saved (a failed transform downloads nothing).
+  app.history.markCleanAt(point);
   if (flatten) showToast('Saved with form fields flattened');
 }
 

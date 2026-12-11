@@ -212,7 +212,8 @@ async function applyRedactions(confirmFirst: boolean): Promise<boolean> {
       },
       { effects: { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) } },
     );
-    void docTools.offerCleanup();
+    // Awaited: "Apply and save" must not save before the details are cleaned up.
+    await docTools.offerCleanup().catch((e) => showToast(`Couldn't check bookmarks and properties: ${(e as { message?: string }).message ?? e}`, 'error'));
     return true;
   } catch (e) {
     showToast(`Couldn't apply redactions: ${(e as { message?: string }).message ?? e}`, 'error');
