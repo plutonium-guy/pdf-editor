@@ -256,6 +256,12 @@ impl PdfDoc {
         to_js(&self.doc.detect_fields(page).map_err(js)?)
     }
 
+    pub fn stamp_text(&mut self, items: JsValue, style: JsValue) -> Result<(), JsError> {
+        let items: Vec<crate::StampItem> = serde_wasm_bindgen::from_value(items).map_err(|e| js(CoreError::Invalid(format!("bad items: {e}"))))?;
+        let style: crate::StampStyle = serde_wasm_bindgen::from_value(style).map_err(|e| js(CoreError::Invalid(format!("bad style: {e}"))))?;
+        self.doc.stamp_text(&items, &style).map_err(js)
+    }
+
     // --- forms ---
 
     pub fn has_form(&self) -> bool {

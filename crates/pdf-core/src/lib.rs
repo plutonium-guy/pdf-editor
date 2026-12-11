@@ -12,6 +12,7 @@ mod geom;
 mod links;
 mod pages;
 mod redact;
+mod stamp;
 mod text;
 mod text_select;
 
@@ -24,6 +25,7 @@ pub use links::{LinkInfo, LinkTarget};
 pub use forms::{FieldInfo, FieldKind};
 pub use pages::Snapshot;
 pub use redact::REDACT_DPI;
+pub use stamp::{StampItem, StampPosition, StampStyle};
 pub use text::{Hit, OutlineItem, SearchResult};
 
 #[cfg(target_arch = "wasm32")]

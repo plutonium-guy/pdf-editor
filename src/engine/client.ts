@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { StampStyle, FieldCandidate, ImageObjInfo, LinkInfo, LinkTarget, ReplaceResult, TextEdit, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -243,6 +243,11 @@ export class Engine {
 
   linkRestore(id: string): Promise<void> {
     return this.doc<void>({ op: 'linkRestore', linkId: id });
+  }
+
+  /** Adds text to pages as page content (watermark, header/footer, page numbers, Bates). */
+  stampText(items: { page: number; text: string }[], style: StampStyle): Promise<void> {
+    return this.doc<void>({ op: 'stampText', items, style });
   }
 
   /** Proposed form fields on a print-and-fill page (underscores, empty boxes, squares). */

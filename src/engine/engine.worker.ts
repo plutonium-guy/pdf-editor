@@ -36,6 +36,7 @@ interface PdfDoc {
   font_load(key: string, bytes: Uint8Array): void;
   export_bytes(): Uint8Array;
   detect_fields(page: number): unknown;
+  stamp_text(items: unknown, style: unknown): void;
   replace_bytes(bytes: Uint8Array, reset: Uint32Array): boolean;
   display_to_pdf(page: number, rect: Float32Array): Float32Array;
   replace_bytes_with_password(bytes: Uint8Array, password: string | undefined): void;
@@ -238,6 +239,9 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [null, []];
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
+      return [null, []];
+    case 'stampText':
+      requireDoc(req.docId).stamp_text(req.items, req.style);
       return [null, []];
     case 'detectFields':
       return [requireDoc(req.docId).detect_fields(req.page), []];

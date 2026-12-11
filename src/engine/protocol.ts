@@ -168,6 +168,20 @@ export interface FieldCandidate {
   rect: Rect;
 }
 
+export type StampPosition = 'center' | 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right';
+
+export interface StampStyle {
+  position: StampPosition;
+  size: number;
+  color: string;
+  opacity: number;
+  /** Degrees counter-clockwise as displayed. */
+  rotation: number;
+  margin: number;
+  fontFamily: string | null;
+  bold: boolean;
+}
+
 export type LinkTarget = { kind: 'uri'; value: string } | { kind: 'page'; value: number } | { kind: 'other'; value: string };
 
 export interface LinkInfo {
@@ -202,6 +216,7 @@ export type Request =
   | { id: number; op: 'pageSizes'; docId: number }
   | { id: number; op: 'exportBytes'; docId: number }
   | { id: number; op: 'detectFields'; docId: number; page: number }
+  | { id: number; op: 'stampText'; docId: number; items: { page: number; text: string }[]; style: StampStyle }
   | { id: number; op: 'replaceBytes'; docId: number; bytes: ArrayBuffer; reset: number[] }
   | { id: number; op: 'displayToPdf'; docId: number; page: number; rect: Rect }
   | { id: number; op: 'replaceBytesWithPassword'; docId: number; bytes: ArrayBuffer; password?: string }

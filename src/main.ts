@@ -62,11 +62,11 @@ if ('launchQueue' in window) {
 
 setupViewTools(app, viewer, { onSearch: () => search.open() });
 setupSave(app);
-new DocTools(app);
 
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;
 const fontLibrary = new FontLibrary(import.meta.env.BASE_URL + 'fonts/');
+new DocTools(app, fontLibrary);
 setSignatureFonts(async () => {
   const list = await fontLibrary.families();
   const out: [string, string][] = [];

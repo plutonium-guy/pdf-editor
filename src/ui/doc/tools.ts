@@ -8,6 +8,8 @@ import { showToast } from '../toast';
 import { runStructural } from '../../edit/structure';
 import { saveDocument } from '../save';
 import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
+import type { FontLibrary } from '../../edit/fonts';
+import { openStampDialog, type StampMode } from './stamp-dialog';
 
 export interface DocTool {
   label: string;
@@ -25,7 +27,10 @@ export class DocTools {
   private menu: HTMLElement | null = null;
   readonly button: HTMLButtonElement;
 
-  constructor(private app: App) {
+  constructor(
+    private app: App,
+    private fonts?: FontLibrary,
+  ) {
     this.button = document.createElement('button');
     this.button.type = 'button';
     this.button.className = 'btn';
@@ -46,6 +51,10 @@ export class DocTools {
     this.add({ label: 'Compress…', run: () => this.compress() });
     this.add({ label: 'Protect with password…', when: () => !this.app.doc?.info.encrypted, run: () => this.protect() });
     this.add({ label: 'Remove password', when: () => !!this.app.doc?.info.encrypted, run: () => this.unlock() });
+    this.add({ label: 'Watermark…', run: () => this.stamp('watermark') });
+    this.add({ label: 'Header & footer…', run: () => this.stamp('header') });
+    this.add({ label: 'Page numbers…', run: () => this.stamp('numbers') });
+    this.add({ label: 'Bates numbering…', run: () => this.stamp('bates') });
   }
 
   add(tool: DocTool): void {
@@ -92,6 +101,18 @@ export class DocTools {
   private close(): void {
     this.menu?.remove();
     this.menu = null;
+  }
+
+  private async stamp(mode: StampMode): Promise<void> {
+    const doc = this.app.doc;
+    if (!doc) return;
+    const families = ((await this.fonts?.families()) ?? []).filter((f) => f.category !== 'script').map((f) => f.family);
+    const job = await openStampDialog(mode, doc.info.pageCount, doc.name, families);
+    if (!job) return;
+    const e = await this.app.getEngine();
+    if (job.style.fontFamily && this.fonts && !(await this.fonts.ensure(e, job.style.fontFamily, job.style.bold, false).catch(() => false))) job.style.fontFamily = null;
+    const label = { watermark: 'Add watermark', header: 'Add header / footer', numbers: 'Add page numbers', bates: 'Add Bates numbers' }[mode];
+    await runStructural(this.app, label, (en) => en.stampText(job.items, job.style), { pagesChanged: false });
   }
 
   /** Saves a compressed copy (never bigger than the normal save). */
