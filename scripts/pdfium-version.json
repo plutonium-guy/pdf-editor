@@ -2,7 +2,20 @@
   "release": "chromium/8179",
   "pdfiumRenderFeature": "pdfium_8179",
   "assets": {
-    "wasm": { "name": "pdfium-wasm.tgz", "sha256": "35a5ff5d72e874813b50febbd23f0697cf277b55aa7624a0410d88313b2a8dee", "dest": "vendor/pdfium-wasm" },
-    "native": { "name": "pdfium-mac-arm64.tgz", "sha256": "44b7c6f55dd33454d0909728bd0adf6c86a8e141b36f07a6b6f50e228e1dfb46", "dest": "vendor/pdfium-native" }
+    "wasm": {
+      "name": "pdfium-wasm.tgz",
+      "sha256": "35a5ff5d72e874813b50febbd23f0697cf277b55aa7624a0410d88313b2a8dee",
+      "dest": "vendor/pdfium-wasm"
+    },
+    "native": {
+      "name": "pdfium-mac-arm64.tgz",
+      "sha256": "44b7c6f55dd33454d0909728bd0adf6c86a8e141b36f07a6b6f50e228e1dfb46",
+      "dest": "vendor/pdfium-native"
+    }
+  },
+  "pdfiumRender": {
+    "version": "0.9.7",
+    "sha256": "cbe0cc90617bad4669615f4f5f74e9cf7804e2ba94324e30cef4abcf4a12cad2",
+    "dest": "vendor/pdfium-render"
   }
 }

@@ -39,6 +39,10 @@ impl<'a> Document<'a> {
         Ok(Document { doc, annots: Default::default(), pdfium, password: password.map(str::to_string), garbage: false })
     }
 
+    pub(crate) fn password(&self) -> Option<&str> {
+        self.password.as_deref()
+    }
+
     pub fn page_count(&self) -> u32 {
         self.doc.pages().len() as u32
     }

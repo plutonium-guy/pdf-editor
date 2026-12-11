@@ -208,7 +208,12 @@ impl AnnotMap {
         }
     }
 
-    fn find(&self, id: &str) -> Option<(u32, usize)> {
+    /// Id of the annotation at `index` on a page already loaded with `ensure_page`.
+    pub(crate) fn slot_id(&self, page: u32, index: usize) -> &str {
+        &self.pages[&page][index].id
+    }
+
+    pub(crate) fn find(&self, id: &str) -> Option<(u32, usize)> {
         self.pages
             .iter()
             .find_map(|(&p, slots)| slots.iter().position(|s| s.id == id).map(|i| (p, i)))
@@ -241,7 +246,7 @@ fn kind_of(t: PdfPageAnnotationType) -> Option<AnnotKind> {
     }
 }
 
-fn load_page<'d>(doc: &'d PdfDocument<'_>, page: u32) -> Result<PdfPage<'d>, CoreError> {
+pub(crate) fn load_page<'d>(doc: &'d PdfDocument<'_>, page: u32) -> Result<PdfPage<'d>, CoreError> {
     if page >= doc.pages().len() as u32 {
         return Err(CoreError::PageOutOfRange(page));
     }
@@ -489,7 +494,7 @@ impl Document<'_> {
         Fonts { regular: f.helvetica(), bold: f.helvetica_bold() }
     }
 
-    fn ensure_page(&mut self, page: u32) -> Result<(), CoreError> {
+    pub(crate) fn ensure_page(&mut self, page: u32) -> Result<(), CoreError> {
         if self.annots.pages.contains_key(&page) {
             return Ok(());
         }
