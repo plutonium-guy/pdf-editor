@@ -88,6 +88,30 @@ let redactions: RedactionMarks | null = null;
 const redactTools = new RedactTools(app, viewer, () => redactions);
 const redactLayer = new RedactLayer(viewer, () => redactions, redactTools, () => app.engineNow);
 app.ribbon.onChange(() => redactLayer.syncCursor());
+search.onReplace = async (query, caseSensitive, replacement, hit, total) => {
+  const c = content;
+  const eng = app.engineNow;
+  if (!c || !eng) return;
+  // Characters beyond Latin-1 need a bundled font when the original font lacks them.
+  if (/[^\u0000-\u00ff]/.test(replacement)) {
+    for (const f of ['Liberation Sans', 'Liberation Serif', 'Liberation Mono']) await fontLibrary.ensure(eng, f, false, false);
+  }
+  const at = hit ? ([hit.rects[0][0] + hit.rects[0][2] / 2, hit.rects[0][1] + hit.rects[0][3] / 2] as [number, number]) : undefined;
+  try {
+    const r = await c.replace(query, replacement, caseSensitive, hit?.page, at);
+    if (hit) {
+      if (!r.replaced) showToast(r.missing ? 'This match can’t be replaced: no font has those characters.' : 'This match spans several text runs and can’t be replaced.');
+      return;
+    }
+    const skipped = Math.max(0, total - r.replaced - r.missing);
+    const parts = [`Replaced ${r.replaced} match${r.replaced === 1 ? '' : 'es'}.`];
+    if (skipped) parts.push(`${skipped} span several text runs and were skipped.`);
+    if (r.missing) parts.push(`${r.missing} need characters no font here has.`);
+    showToast(parts.join(' '));
+  } catch (e) {
+    showToast(`Couldn't replace: ${(e as { message?: string }).message ?? e}`, 'error');
+  }
+};
 redactTools.onReveal = (m) => {
   viewer.goTo(m.page);
   redactLayer.flash(m.id);

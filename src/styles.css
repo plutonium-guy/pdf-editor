@@ -449,3 +449,8 @@ select.form-list { padding: 0; }
 .edittext-bar button[class^=style-] { width: 24px; height: 24px; border: 1px solid var(--border-2); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
 .edittext-bar button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 15%, transparent); border-color: var(--accent); }
 .swatch.sm { width: 18px; height: 18px; }
+.searchbar { flex-wrap: wrap; }
+.searchbar .replace-row { flex-basis: 100%; display: flex; align-items: center; gap: 6px; padding-top: 6px; }
+.searchbar .replace-row[hidden] { display: none; }
+.searchbar .replace-row input { flex: 1; }
+.btn.sm { padding: 3px 10px; font-size: 12px; }

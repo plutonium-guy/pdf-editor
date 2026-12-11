@@ -1,5 +1,5 @@
 /** Main-thread handle to the engine worker. All PDF work happens in the worker. */
-import type { TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
+import type { ReplaceResult, TextEdit, TextEditUndo, TextObjInfo, AnnotData, AnnotInfo, DocInfo, EngineError, FieldInfo, OutlineItem, PageSizes, Point, Rect, Request, Response, ReadyMessage, SaveResult, SearchResult } from './protocol';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
 type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never;
@@ -205,6 +205,11 @@ export class Engine {
    * object's font can't show them. Resolves with the undo record for `textRestore`. */
   textEdit(page: number, index: number, edit: TextEdit): Promise<TextEditUndo> {
     return this.doc<TextEditUndo>({ op: 'textEdit', page, index, edit });
+  }
+
+  /** Replaces inside text objects: everywhere, on `page`, or in the object under `at`. */
+  replaceText(query: string, replacement: string, caseSensitive: boolean, page?: number, at?: Point): Promise<ReplaceResult> {
+    return this.doc<ReplaceResult>({ op: 'replaceText', query, replacement, caseSensitive, page, at });
   }
 
   textRestore(undo: TextEditUndo): Promise<void> {

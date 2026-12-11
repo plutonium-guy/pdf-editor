@@ -264,3 +264,95 @@ impl Document<'_> {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceResult {
+    /// Occurrences replaced.
+    pub replaced: u32,
+    /// Occurrences left alone because no font could show the replacement.
+    pub missing: u32,
+    /// Undo records, in the order applied (restore in reverse).
+    pub undos: Vec<TextEditUndo>,
+}
+
+/// `text` with every occurrence of `query` replaced, and how many there were.
+fn replace_in(text: &str, query: &str, repl: &str, case_sensitive: bool) -> (String, u32) {
+    let fold = |c: char| if case_sensitive { c } else { c.to_lowercase().next().unwrap_or(c) };
+    let t: Vec<char> = text.chars().collect();
+    let q: Vec<char> = query.chars().map(fold).collect();
+    if q.is_empty() {
+        return (text.to_string(), 0);
+    }
+    let (mut out, mut i, mut n) = (String::new(), 0, 0);
+    while i < t.len() {
+        if i + q.len() <= t.len() && t[i..i + q.len()].iter().map(|&c| fold(c)).eq(q.iter().copied()) {
+            out.push_str(repl);
+            i += q.len();
+            n += 1;
+        } else {
+            out.push(t[i]);
+            i += 1;
+        }
+    }
+    (out, n)
+}
+
+impl Document<'_> {
+    /// Replaces `query` with `replacement` inside text objects (all pages, or just `page`).
+    /// Matches spanning several text objects aren't touched. When the object's font lacks a
+    /// glyph, the closest bundled family is used if its font is loaded; otherwise skipped.
+    pub fn replace_text(&mut self, query: &str, replacement: &str, case_sensitive: bool, page: Option<u32>) -> Result<ReplaceResult, CoreError> {
+        self.replace_text_at(query, replacement, case_sensitive, page, None)
+    }
+
+    /// `replace_text` limited to the text object under display point `at` on `page`.
+    pub fn replace_text_at(
+        &mut self,
+        query: &str,
+        replacement: &str,
+        case_sensitive: bool,
+        page: Option<u32>,
+        at: Option<Point>,
+    ) -> Result<ReplaceResult, CoreError> {
+        let pages: Vec<u32> = match page {
+            Some(p) => vec![p],
+            None => (0..self.page_count()).collect(),
+        };
+        let mut res = ReplaceResult { replaced: 0, missing: 0, undos: vec![] };
+        for p in pages {
+            for o in self.text_objects(p)? {
+                if let Some([x, y]) = at {
+                    let [rx, ry, rw, rh] = o.rect;
+                    if x < rx - 1.0 || x > rx + rw + 1.0 || y < ry - 1.0 || y > ry + rh + 1.0 {
+                        continue;
+                    }
+                }
+                let (new, n) = replace_in(&o.text, query, replacement, case_sensitive);
+                if n == 0 {
+                    continue;
+                }
+                let edit = TextEdit { text: new, ..Default::default() };
+                match self.text_edit(p, o.index, &edit) {
+                    Ok(u) => {
+                        res.undos.push(u);
+                        res.replaced += n;
+                    }
+                    Err(CoreError::MissingGlyphs(_)) => {
+                        let styled = style_key(&o.closest, o.bold, o.italic);
+                        let (bold, italic) = if self.font_loaded(&styled) { (o.bold, o.italic) } else { (false, false) };
+                        if !self.font_loaded(&style_key(&o.closest, bold, italic)) {
+                            res.missing += n;
+                            continue;
+                        }
+                        let e = TextEdit { font_family: Some(o.closest.clone()), bold: Some(bold), italic: Some(italic), ..edit };
+                        res.undos.push(self.text_edit(p, o.index, &e)?);
+                        res.replaced += n;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(res)
+    }
+}

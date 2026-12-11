@@ -147,6 +147,13 @@ export interface TextEdit {
   italic?: boolean;
 }
 
+export interface ReplaceResult {
+  replaced: number;
+  /** Left alone: no font could show the replacement. */
+  missing: number;
+  undos: TextEditUndo[];
+}
+
 /** Opaque undo record from `textEdit`. */
 export type TextEditUndo = { readonly __textEditUndo: unique symbol } & Record<string, unknown>;
 
@@ -175,6 +182,7 @@ export type Request =
   | { id: number; op: 'textObjectAt'; docId: number; page: number; at: Point }
   | { id: number; op: 'textEdit'; docId: number; page: number; index: number; edit: TextEdit }
   | { id: number; op: 'textRestore'; docId: number; undo: TextEditUndo }
+  | { id: number; op: 'replaceText'; docId: number; query: string; replacement: string; caseSensitive: boolean; page?: number; at?: Point }
   | { id: number; op: 'fontLoad'; docId: number; key: string; bytes: ArrayBuffer }
   | { id: number; op: 'redactRasterize'; docId: number; page: number; rects: Rect[] }
   | { id: number; op: 'deletePages'; docId: number; pages: number[] }

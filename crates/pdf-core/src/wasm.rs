@@ -186,6 +186,12 @@ impl PdfDoc {
         to_js(&self.doc.text_edit(page, index, &e).map_err(js)?)
     }
 
+    /// `at` = [x, y] limits the replacement to the text object under that point on `page`.
+    pub fn replace_text(&mut self, query: &str, replacement: &str, case_sensitive: bool, page: Option<u32>, at: Option<Vec<f32>>) -> Result<JsValue, JsError> {
+        let at = at.filter(|a| a.len() == 2).map(|a| [a[0], a[1]]);
+        to_js(&self.doc.replace_text_at(query, replacement, case_sensitive, page, at).map_err(js)?)
+    }
+
     pub fn text_restore(&mut self, undo: JsValue) -> Result<(), JsError> {
         let u: crate::TextEditUndo = serde_wasm_bindgen::from_value(undo).map_err(|e| js(CoreError::Invalid(format!("bad undo: {e}"))))?;
         self.doc.text_restore(&u).map_err(js)

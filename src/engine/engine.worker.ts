@@ -38,6 +38,7 @@ interface PdfDoc {
   text_object_at(page: number, x: number, y: number): unknown;
   text_edit(page: number, index: number, edit: unknown): unknown;
   text_restore(undo: unknown): void;
+  replace_text(query: string, replacement: string, caseSensitive: boolean, page: number | undefined, at: Float32Array | undefined): unknown;
   redact_rasterize(page: number, rects: Float32Array): void;
   form_fields(page: number): unknown;
   form_set_text(id: string, value: string): void;
@@ -207,6 +208,8 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       return [requireDoc(req.docId).text_object_at(req.page, req.at[0], req.at[1]) ?? null, []];
     case 'textEdit':
       return [requireDoc(req.docId).text_edit(req.page, req.index, req.edit), []];
+    case 'replaceText':
+      return [requireDoc(req.docId).replace_text(req.query, req.replacement, req.caseSensitive, req.page, req.at ? new Float32Array(req.at) : undefined), []];
     case 'textRestore':
       requireDoc(req.docId).text_restore(req.undo);
       return [null, []];

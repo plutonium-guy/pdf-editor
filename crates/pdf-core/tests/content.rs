@@ -112,3 +112,58 @@ fn edit_on_rotated_page() {
     d.text_edit(0, o.index, &edit("First public line")).unwrap();
     assert!(d.page_text(0).unwrap().contains("First public line"));
 }
+
+#[test]
+fn replace_all_across_pages() {
+    let mut d = open("three-pages.pdf");
+    let r = d.replace_text("alpha", "omega", false, None).unwrap();
+    assert_eq!((r.replaced, r.missing), (3, 0));
+    for p in 0..3 {
+        let t = d.page_text(p).unwrap();
+        assert!(t.contains("omega") && !t.contains("alpha"), "{t:?}");
+    }
+    for u in r.undos.iter().rev() {
+        d.text_restore(u).unwrap();
+    }
+    assert!((0..3).all(|p| d.page_text(p).unwrap().contains("alpha")));
+}
+
+#[test]
+fn replace_respects_case() {
+    let mut d = open("three-pages.pdf");
+    assert_eq!(d.replace_text("ALPHA", "x", true, None).unwrap().replaced, 0);
+    assert_eq!(d.replace_text("ALPHA", "Beta", false, None).unwrap().replaced, 3);
+    assert!(d.page_text(0).unwrap().contains("Page 1 Beta"));
+}
+
+#[test]
+fn replace_on_one_page_only() {
+    let mut d = open("three-pages.pdf");
+    let r = d.replace_text("alpha", "gamma", false, Some(1)).unwrap();
+    assert_eq!(r.replaced, 1);
+    assert!(d.page_text(1).unwrap().contains("gamma"));
+    assert!(d.page_text(0).unwrap().contains("alpha"));
+}
+
+#[test]
+fn replace_missing_glyph_uses_loaded_fallback_or_skips() {
+    let mut d = open("three-pages.pdf");
+    let r = d.replace_text("alpha", "Şık", false, Some(0)).unwrap();
+    assert_eq!((r.replaced, r.missing), (0, 1), "no fallback font loaded");
+    let bytes = std::fs::read(root().join("public/fonts/LiberationSans-regular.ttf")).unwrap();
+    d.font_load("Liberation Sans|regular", bytes).unwrap();
+    let r = d.replace_text("alpha", "Şık", false, Some(0)).unwrap();
+    assert_eq!(r.replaced, 1);
+    assert!(d.page_text(0).unwrap().contains("Page 1 Şık"));
+}
+
+#[test]
+fn replace_at_point_only_touches_that_line() {
+    let mut d = open("three-pages.pdf");
+    let o = find(&d, 1, "SECRET");
+    let at = [o.rect[0] + 2.0, o.rect[1] + o.rect[3] / 2.0];
+    let r = d.replace_text_at("e", "3", false, Some(1), Some(at)).unwrap();
+    assert!(r.replaced >= 2);
+    let t = d.page_text(1).unwrap();
+    assert!(t.contains("S3CR3T") && t.contains("Page 2 alpha"), "{t:?}");
+}
