@@ -160,21 +160,26 @@ export class PagesTab {
     const attempt = async (pw?: string) => (await e.importPages(await file.arrayBuffer(), at, pw)).added;
     try {
       return await attempt();
-    } catch (err) {
-      const code = (err as EngineError).code;
-      if (code === 'password_required') {
+    } catch (first) {
+      let err = first;
+      if ((err as EngineError).code === 'password_required') {
         let n = 0;
-        const ok = await askPassword(file.name, async (pw) => {
-          try {
-            n = await attempt(pw);
-            return true;
-          } catch (e2) {
-            if ((e2 as EngineError).code === 'wrong_password') return false;
-            throw e2;
-          }
-        });
-        return ok ? n : 0;
+        try {
+          const ok = await askPassword(file.name, async (pw) => {
+            try {
+              n = await attempt(pw);
+              return true;
+            } catch (e2) {
+              if ((e2 as EngineError).code === 'wrong_password') return false;
+              throw e2;
+            }
+          });
+          return ok ? n : 0;
+        } catch (e2) {
+          err = e2;
+        }
       }
+      const code = (err as EngineError).code;
       const why = code === 'corrupt' ? 'it isn’t a valid PDF' : code === 'too_large' ? 'the result would be larger than 200 MB' : (err as EngineError).message;
       showToast(`Couldn’t add “${file.name}” — ${why}.`, 'error');
       return 0;

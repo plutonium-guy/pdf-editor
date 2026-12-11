@@ -26,6 +26,10 @@ function isTextEntry(t: HTMLElement | null): boolean {
   return !!t.closest('textarea, [contenteditable=true]');
 }
 
+function openErrorMessage(err: EngineError): string {
+  return err.code === 'corrupt' ? MESSAGES.corrupt : err.code === 'too_large' ? MESSAGES.tooLarge : MESSAGES.failed;
+}
+
 export const MESSAGES = {
   tooLarge: 'This file is too large (max 200 MB).',
   corrupt: "Couldn't open this file — it isn't a valid PDF.",
@@ -63,6 +67,10 @@ export class App {
   private listeners: { [K in keyof Events]?: Listener<K>[] } = {};
   /** Adds files' pages to the open document (set by the Pages tab). */
   addFiles: ((files: File[]) => Promise<void>) | null = null;
+  /** Whether the latest docChanged moved/resized pages (false: same pages, e.g. form undo). */
+  lastReloadChangedPages = true;
+  /** Asked before saving; resolves false to cancel the save (set by the Redact tab). */
+  beforeSave: (() => Promise<boolean>) | null = null;
 
   constructor(mount: HTMLElement, private createEngine: () => Promise<Engine>) {
     this.root = document.createElement('div');
@@ -119,6 +127,8 @@ export class App {
       // Inside text fields the browser's own undo applies.
       const t = e.target as HTMLElement | null;
       if (isTextEntry(t)) return;
+      // A modal dialog owns the keyboard: no document edits behind it.
+      if (document.querySelector('dialog[open]')) return;
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
         void this.undo();
@@ -236,21 +246,26 @@ export class App {
         const err = e as EngineError;
         if (stale()) return false;
         if (err.code !== 'password_required') {
-          const msg = err.code === 'corrupt' ? MESSAGES.corrupt : err.code === 'too_large' ? MESSAGES.tooLarge : MESSAGES.failed;
-          showToast(msg, 'error');
+          showToast(openErrorMessage(err), 'error');
           return false;
         }
         this.openingEl.hidden = true;
         info = null;
-        const ok = await askPassword(file.name, async (pw) => {
-          try {
-            info = await tryOpen(pw);
-            return true;
-          } catch (e2) {
-            if ((e2 as EngineError).code === 'wrong_password') return false;
-            throw e2;
-          }
-        });
+        let ok: boolean;
+        try {
+          ok = await askPassword(file.name, async (pw) => {
+            try {
+              info = await tryOpen(pw);
+              return true;
+            } catch (e2) {
+              if ((e2 as EngineError).code === 'wrong_password') return false;
+              throw e2;
+            }
+          });
+        } catch (e2) {
+          if (!stale()) showToast(openErrorMessage(e2 as EngineError), 'error');
+          return false;
+        }
         if (!ok) cancelled = true; // an attempt still in flight will see this and discard its result
       }
       if (!info || stale()) return false;
@@ -305,8 +320,9 @@ export class App {
   }
 
   /** The open document's pages changed (sizes = new page list); views reload. */
-  reloadDoc(sizes: PageSizes): void {
+  reloadDoc(sizes: PageSizes, pagesChanged = true): void {
     if (!this.doc) return;
+    this.lastReloadChangedPages = pagesChanged;
     this.doc.info = { ...this.doc.info, pageCount: sizes.length, pageSizes: sizes };
     this.emit('docChanged', this.doc);
   }

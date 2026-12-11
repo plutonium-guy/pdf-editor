@@ -6,8 +6,9 @@ import type { History } from './history';
 export interface StructuralHost {
   history: History;
   getEngine(): Promise<Engine>;
-  /** The document's pages changed: reload everything that shows them. */
-  reloadDoc(sizes: PageSizes): void;
+  /** The document changed underneath: reload everything that shows it. `pagesChanged` false
+   * means same pages in the same places (e.g. form values), so page-anchored UI can stay. */
+  reloadDoc(sizes: PageSizes, pagesChanged?: boolean): void;
 }
 
 /**
@@ -25,8 +26,9 @@ export async function runStructural(
   host: StructuralHost,
   label: string,
   op: (e: Engine) => Promise<void>,
-  effects?: StructuralEffects,
+  opts: { effects?: StructuralEffects; pagesChanged?: boolean } = {},
 ): Promise<void> {
+  const { effects, pagesChanged = true } = opts;
   const e = await host.getEngine();
   let before = 0;
   /** Taken lazily on the first undo: until then the document is in the "after" state. */
@@ -34,7 +36,7 @@ export async function runStructural(
   let applied = false;
   const restore = async (id: number) => {
     try {
-      host.reloadDoc(await e.restore(id));
+      host.reloadDoc(await e.restore(id), pagesChanged);
     } catch (err) {
       if ((err as { message?: string }).message === 'snapshot expired') {
         throw { expired: true, message: 'older page changes were discarded to save memory' };
@@ -53,12 +55,12 @@ export async function runStructural(
       try {
         await op(e);
       } catch (err) {
-        host.reloadDoc(await e.restore(before));
+        host.reloadDoc(await e.restore(before), pagesChanged);
         void e.dropSnapshot(before);
         throw err;
       }
       applied = true;
-      host.reloadDoc(await e.pageSizes());
+      host.reloadDoc(await e.pageSizes(), pagesChanged);
       effects?.done();
     },
     async undo() {

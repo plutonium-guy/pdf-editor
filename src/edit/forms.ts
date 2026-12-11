@@ -94,7 +94,7 @@ export class FormStore {
         if (plan!.revert) {
           await plan!.revert();
           await this.changed(page);
-        } else this.host.reloadDoc(await e.restore(before!));
+        } else this.host.reloadDoc(await e.restore(before!), false);
       },
       dispose: () => {
         if (before !== null) void e.dropSnapshot(before);
@@ -150,14 +150,19 @@ export class FormStore {
    * choice fields keep their selection: PDFium's form API can select an option but not clear one.
    */
   async clear(pageCount: number): Promise<void> {
-    await runStructural(this.host, 'Clear form', async (e) => {
-      for (let p = 0; p < pageCount; p++) {
-        for (const f of await e.formFields(p)) {
-          if (f.readOnly) continue;
-          if (f.kind === 'text' && f.value) await e.formSetText(f.id, '');
-          else if (f.kind === 'checkbox' && f.checked) await e.formSetChecked(f.id, false);
+    await runStructural(
+      this.host,
+      'Clear form',
+      async (e) => {
+        for (let p = 0; p < pageCount; p++) {
+          for (const f of await e.formFields(p)) {
+            if (f.readOnly) continue;
+            if (f.kind === 'text' && f.value) await e.formSetText(f.id, '');
+            else if (f.kind === 'checkbox' && f.checked) await e.formSetChecked(f.id, false);
+          }
         }
-      }
-    });
+      },
+      { pagesChanged: false },
+    );
   }
 }

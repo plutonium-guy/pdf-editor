@@ -58,3 +58,15 @@ test('installable manifest', async ({ page, request }) => {
   expect(csp).toContain("manifest-src 'self'");
   expect(csp).toContain("worker-src 'self'");
 });
+
+test('engine assets load from content-versioned URLs', async ({ page }) => {
+  const engineUrls: string[] = [];
+  page.on('request', (r) => {
+    if (/\/engine\//.test(r.url())) engineUrls.push(new URL(r.url()).pathname);
+  });
+  await page.goto('/');
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  expect(engineUrls.length).toBeGreaterThan(0);
+  for (const u of engineUrls) expect(u).toMatch(/\/engine\/[0-9a-f]{10,}\/[^/]+$/);
+});

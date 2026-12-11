@@ -42,6 +42,12 @@ app.leftPanel.append(side.el);
 viewer.on('pageChange', (p) => thumbs.setCurrent(p));
 search.onResults = (hits) => side.setVisible('results', hits.length > 0);
 
+if ('launchQueue' in window) {
+  (window as unknown as { launchQueue: { setConsumer(cb: (p: { files: FileSystemFileHandle[] }) => void): void } }).launchQueue.setConsumer(
+    (params) => void params.files[0]?.getFile().then((f) => app.openFile(f)),
+  );
+}
+
 setupViewTools(app, viewer, { onSearch: () => search.open() });
 setupSave(app);
 
@@ -80,22 +86,27 @@ redactTools.onReveal = (m) => {
 };
 /** True while Apply redactions (or its undo/redo) reloads the document: marks are its own. */
 let redactReload = false;
-redactTools.onApply = async () => {
+/** Burns in every mark as one undoable step. Resolves true if applied. */
+async function applyRedactions(confirmFirst: boolean): Promise<boolean> {
   const marks = redactions;
-  if (!marks?.count) return;
+  if (!marks?.count) return false;
+  if (confirmFirst) {
+    const n = marks.count;
+    const m = marks.byPage().size;
+    const ok = await confirmDialog({
+      title: `Apply ${n} redaction${n === 1 ? '' : 's'} on ${m} page${m === 1 ? '' : 's'}?`,
+      body:
+        'Marked content is permanently removed. Those pages become images, so their text can no longer be selected or searched. ' +
+        'You can undo until you save; it cannot be undone once saved.',
+      confirm: 'Apply redactions',
+      danger: true,
+    });
+    if (!ok) return false;
+  }
+  // Read the marks after the dialog: what is applied is exactly what is marked now.
   const byPage = marks.byPage();
-  const n = marks.count;
-  const m = byPage.size;
-  const ok = await confirmDialog({
-    title: `Apply ${n} redaction${n === 1 ? '' : 's'} on ${m} page${m === 1 ? '' : 's'}?`,
-    body:
-      'Marked content is permanently removed. Those pages become images, so their text can no longer be selected or searched. ' +
-      'You can undo until you save; it cannot be undone once saved.',
-    confirm: 'Apply redactions',
-    danger: true,
-  });
-  if (!ok) return;
   const saved = marks.list();
+  if (!saved.length) return false;
   const host = {
     history: app.history,
     getEngine: () => app.getEngine(),
@@ -115,11 +126,29 @@ redactTools.onApply = async () => {
       async (e) => {
         for (const [page, rects] of byPage) await e.redactRasterize(page, rects);
       },
-      { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) },
+      { effects: { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) } },
     );
+    return true;
   } catch (e) {
     showToast(`Couldn't apply redactions: ${(e as { message?: string }).message ?? e}`, 'error');
+    return false;
   }
+}
+redactTools.onApply = () => void applyRedactions(true);
+// Saving with marks still pending would ship the content the user marked to hide.
+app.beforeSave = async () => {
+  const n = redactions?.count ?? 0;
+  if (!n) return true;
+  const choice = await confirmDialog({
+    title: `${n} redaction${n === 1 ? ' is' : 's are'} marked but not applied`,
+    body: 'Saving now keeps the marked content in the file. Apply the redactions to remove it.',
+    confirm: 'Apply and save',
+    cancel: 'Save without applying',
+    danger: true,
+  });
+  if (choice === null) return false;
+  if (choice) return applyRedactions(false);
+  return true;
 };
 redactTools.onMarkSearch = async () => {
   const marks = redactions;
@@ -195,7 +224,7 @@ app.on('docChanged', async (doc) => {
   forms?.invalidateAll();
   pagesTab.reload();
   // Marks are tied to page positions; other page changes would misplace them.
-  if (redactions?.count && !redactReload) {
+  if (redactions?.count && !redactReload && app.lastReloadChangedPages) {
     redactions.replaceAll([]);
     showToast('Redaction marks were cleared because the pages changed.');
   }

@@ -51,7 +51,7 @@ const STROKED = new Set<ToolId>(['ink', 'rect', 'ellipse', 'line', 'arrow']);
 
 /** Shortcut keys apply when focus is not in a text field. */
 export function isTyping(t: EventTarget | null): boolean {
-  return !!(t as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable=true], [role=dialog]');
+  return !!(t as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable=true], [role=dialog], dialog');
 }
 
 export class AnnotateTools {

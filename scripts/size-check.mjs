@@ -1,6 +1,6 @@
 // Fails the build if the compressed download exceeds the budget:
 //   shell (index.html + entry JS + CSS)  ≤ 300 KB gzip  — what's needed to show the drop zone
-//   total (shell + worker + engine)       ≤ 3 MB gzip   — what's needed to render the first page
+//   total (everything downloaded)         ≤ 25 MB gzip  — user-approved ceiling (2026-12-11); heavy assets load lazily
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, relative } from 'node:path';
@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 const dist = new URL('../dist/', import.meta.url).pathname;
 const KB = 1024;
 const SHELL_MAX = 300 * KB;
-const TOTAL_MAX = 3 * KB * KB;
+const TOTAL_MAX = 25 * KB * KB;
 
 const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
 const files = walk(dist).filter((f) => /\.(html|js|mjs|css|wasm)$/.test(f) && !/about\//.test(f));

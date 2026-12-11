@@ -152,3 +152,41 @@ test('marked text across lines on a rotated page is gone after apply', async ({ 
   const c = page.getByTestId('page-0');
   expect(await c.evaluate((el: HTMLCanvasElement) => el.width > el.height)).toBe(true); // still landscape
 });
+
+test('saving with unapplied marks warns; apply and save removes the text', async ({ page }) => {
+  await openRedact(page);
+  await markAllMatches(page, 'SECRET-TOKEN-42');
+  await page.getByRole('button', { name: 'Save' }).click();
+  const warn = page.getByRole('dialog', { name: '1 redaction is marked but not applied' });
+  await expect(warn).toBeVisible();
+  await page.keyboard.press('Escape'); // dismiss = don't save
+  await expect(warn).toBeHidden();
+  await page.getByRole('button', { name: 'Save' }).click();
+  const bytes = await download(page, () => warn.getByRole('button', { name: 'Apply and save' }).click());
+  await expect(marks(page)).toHaveCount(0);
+  await page.setInputFiles('input[type=file]', { name: 'r.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await expect(page.getByTestId('doc-title')).toHaveText('r.pdf');
+  await expectCount(page, 'SECRET-TOKEN-42', 'No results');
+});
+
+test('form changes keep redaction marks', async ({ page }) => {
+  await openRedact(page, 'form.pdf');
+  await drag(page, 0, [[60, 200], [300, 260]]);
+  await expect(marks(page)).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Forms' }).click();
+  await page.getByLabel('name', { exact: true }).fill('Ada');
+  await page.getByLabel('name', { exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Clear form' }).click();
+  await expect(page.getByLabel('name', { exact: true })).toHaveValue('');
+  await expect(marks(page)).toHaveCount(1);
+});
+
+test('⌘Z does nothing while the apply dialog is open', async ({ page }) => {
+  await openRedact(page);
+  await drag(page, 0, [[100, 300], [300, 350]]);
+  await tool(page, 'Apply redactions').click();
+  await expect(applyDialog(page)).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('Escape');
+  await expect(marks(page)).toHaveCount(1);
+});

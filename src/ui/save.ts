@@ -8,6 +8,7 @@ export const saveSettings = { flatten: false };
 export async function saveDocument(app: App): Promise<void> {
   const doc = app.doc;
   if (!doc) return;
+  if (app.beforeSave && !(await app.beforeSave())) return;
   // Password-protected files are saved with their original password (PDFium keeps the
   // security handler), so no warning is needed.
   // Commit a comment or text box still being typed; its change is queued before the save.

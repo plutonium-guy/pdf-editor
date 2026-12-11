@@ -35,7 +35,7 @@ export class Engine {
 
   /** Starts the worker and resolves once PDFium and pdf-core are bound. */
   static create(): Promise<Engine> {
-    const base = new URL(import.meta.env.BASE_URL + 'engine/', location.href).href;
+    const base = new URL(import.meta.env.BASE_URL + __ENGINE_DIR__, location.href).href;
     const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module', name: base });
     return new Promise((resolve, reject) => {
       const onReady = (ev: MessageEvent<Response | ReadyMessage>) => {
