@@ -1,0 +1,9 @@
+.superpowers/
+node_modules/
+dist/
+target/
+vendor/
+src/engine/pkg/
+tests/fixtures/big.pdf
+test-results/
+playwright-report/
