@@ -78,3 +78,77 @@ test('undo mark', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(marks(page)).toHaveCount(1);
 });
+
+const applyDialog = (page: Page) => page.getByRole('dialog', { name: /^Apply \d+ redactions? on \d+ pages?\?$/ });
+
+async function expectCount(page: Page, q: string, want: string) {
+  if (!(await searchBox(page).isVisible())) await page.keyboard.press('ControlOrMeta+f');
+  await searchBox(page).fill(q);
+  await expect(page.getByTestId('search-count')).toHaveText(want);
+}
+
+async function download(page: Page, trigger: () => Promise<void>) {
+  const [dl] = await Promise.all([page.waitForEvent('download'), trigger()]);
+  const chunks: Buffer[] = [];
+  for await (const c of await dl.createReadStream()) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
+}
+
+test('apply removes text and survives save', async ({ page }) => {
+  await openRedact(page);
+  await markAllMatches(page, 'SECRET-TOKEN-42');
+  await expect(marks(page)).toHaveCount(1);
+  await tool(page, 'Apply redactions').click();
+  const dlg = applyDialog(page);
+  await expect(dlg).toHaveAccessibleName('Apply 1 redaction on 1 page?');
+  await expect(dlg).toContainText('cannot be undone once saved');
+  await dlg.getByRole('button', { name: 'Apply redactions' }).click();
+  await expect(marks(page)).toHaveCount(0);
+  await expect(tool(page, 'Apply redactions')).toBeDisabled();
+  const bytes = await download(page, () => page.getByRole('button', { name: 'Save' }).click());
+  expect(bytes.includes(Buffer.from('SECRET'))).toBe(false);
+  await page.setInputFiles('input[type=file]', { name: 'redacted.pdf', mimeType: 'application/pdf', buffer: bytes });
+  await expect(page.getByTestId('doc-title')).toHaveText('redacted.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  await expectCount(page, 'SECRET-TOKEN-42', 'No results');
+  await expectCount(page, 'Page 2 alpha', 'No results'); // the whole page became an image
+  await expectCount(page, 'Page 1 alpha', '1 of 1');
+});
+
+test('cancel apply changes nothing', async ({ page }) => {
+  await openRedact(page);
+  await markAllMatches(page, 'SECRET-TOKEN-42');
+  await tool(page, 'Apply redactions').click();
+  await applyDialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(marks(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', /mark for redaction/i);
+  await expectCount(page, 'SECRET-TOKEN-42', '1 of 1');
+});
+
+test('undo apply redactions', async ({ page }) => {
+  await openRedact(page, 'annotated.pdf');
+  await drag(page, 0, [[60, 60], [300, 120]]);
+  await tool(page, 'Apply redactions').click();
+  await applyDialog(page).getByRole('button', { name: 'Apply redactions' }).click();
+  await expect(marks(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', /apply redactions/i);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(marks(page)).toHaveCount(1);
+  await expectCount(page, 'Page 1 alpha', '1 of 1');
+  // the foreign annotations are back too
+  await page.getByRole('tab', { name: 'Annotate' }).click();
+  await expect(page.getByRole('list', { name: 'Comments' }).getByText('Check this')).toBeVisible();
+});
+
+test('marked text across lines on a rotated page is gone after apply', async ({ page }) => {
+  await openRedact(page, 'rotated-lines.pdf');
+  await page.keyboard.press('x');
+  await drag(page, 0, [[708, 76], [677, 225]], { size: [792, 612] });
+  await expect(marks(page)).toHaveCount(2);
+  await tool(page, 'Apply redactions').click();
+  await applyDialog(page).getByRole('button', { name: 'Apply redactions' }).click();
+  await expect(marks(page)).toHaveCount(0);
+  await expectCount(page, 'secret line', 'No results');
+  const c = page.getByTestId('page-0');
+  expect(await c.evaluate((el: HTMLCanvasElement) => el.width > el.height)).toBe(true); // still landscape
+});

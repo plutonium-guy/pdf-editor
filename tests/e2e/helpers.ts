@@ -5,7 +5,8 @@ export type Pt = [number, number];
 export async function openFixture(page: Page, name: string) {
   await page.goto('/');
   await page.setInputFiles('input[type=file]', `tests/fixtures/${name}`);
-  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  // Engine boot + first render can take several seconds when every worker is busy.
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true', { timeout: 15_000 });
 }
 
 /** Client position of a display-space point on page `i`, honouring the view rotation. */

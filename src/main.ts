@@ -8,6 +8,8 @@ import { RedactionMarks } from './edit/redactions';
 import { RedactTools } from './ui/redact/tools';
 import { RedactLayer } from './ui/redact/layer';
 import { showToast } from './ui/toast';
+import { confirmDialog } from './ui/confirm-dialog';
+import { runStructural } from './edit/structure';
 import { AnnotationLayer } from './ui/annotate/layer';
 import { AnnotateTools } from './ui/annotate/tools';
 import { PropertiesPanel } from './ui/annotate/properties';
@@ -71,6 +73,49 @@ app.ribbon.onChange(() => redactLayer.syncCursor());
 redactTools.onReveal = (m) => {
   viewer.goTo(m.page);
   redactLayer.flash(m.id);
+};
+/** True while Apply redactions (or its undo/redo) reloads the document: marks are its own. */
+let redactReload = false;
+redactTools.onApply = async () => {
+  const marks = redactions;
+  if (!marks?.count) return;
+  const byPage = marks.byPage();
+  const n = marks.count;
+  const m = byPage.size;
+  const ok = await confirmDialog({
+    title: `Apply ${n} redaction${n === 1 ? '' : 's'} on ${m} page${m === 1 ? '' : 's'}?`,
+    body:
+      'Marked content is permanently removed. Those pages become images, so their text can no longer be selected or searched. ' +
+      'You can undo until you save; it cannot be undone once saved.',
+    confirm: 'Apply redactions',
+    danger: true,
+  });
+  if (!ok) return;
+  const saved = marks.list();
+  const host = {
+    history: app.history,
+    getEngine: () => app.getEngine(),
+    reloadDoc: (sizes: [number, number][]) => {
+      redactReload = true;
+      try {
+        app.reloadDoc(sizes);
+      } finally {
+        redactReload = false;
+      }
+    },
+  };
+  try {
+    await runStructural(
+      host,
+      'Apply redactions',
+      async (e) => {
+        for (const [page, rects] of byPage) await e.redactRasterize(page, rects);
+      },
+      { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) },
+    );
+  } catch (e) {
+    showToast(`Couldn't apply redactions: ${(e as { message?: string }).message ?? e}`, 'error');
+  }
 };
 redactTools.onMarkSearch = async () => {
   const marks = redactions;
@@ -145,6 +190,11 @@ app.on('docChanged', async (doc) => {
   store?.invalidateAll();
   forms?.invalidateAll();
   pagesTab.reload();
+  // Marks are tied to page positions; other page changes would misplace them.
+  if (redactions?.count && !redactReload) {
+    redactions.replaceAll([]);
+    showToast('Redaction marks were cleared because the pages changed.');
+  }
   redactLayer.draw();
   redactTools.sync();
   const outline = await (await app.getEngine()).outline();

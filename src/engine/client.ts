@@ -186,6 +186,12 @@ export class Engine {
     return this.doc<void>({ op: 'formSetChoice', fieldId: id, value });
   }
 
+  /** Replaces a page with an image of itself with `rects` burned in black (irreversible
+   * once saved): no text, vectors or annotations survive on that page. */
+  redactRasterize(page: number, rects: Rect[]): Promise<void> {
+    return this.doc<void>({ op: 'redactRasterize', page, rects });
+  }
+
   pageSizes(): Promise<PageSizes> {
     return this.doc<PageSizes>({ op: 'pageSizes' });
   }

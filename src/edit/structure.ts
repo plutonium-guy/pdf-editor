@@ -15,7 +15,18 @@ export interface StructuralHost {
  * document state (annotation ids stay valid). A failing op restores "before" and is not
  * recorded. The snapshots are freed when the entry leaves history (`Command.dispose`).
  */
-export async function runStructural(host: StructuralHost, label: string, op: (e: Engine) => Promise<void>): Promise<void> {
+/** UI state that belongs to the step (e.g. redaction marks cleared by Apply), run after reloads. */
+export interface StructuralEffects {
+  done(): void;
+  undone(): void;
+}
+
+export async function runStructural(
+  host: StructuralHost,
+  label: string,
+  op: (e: Engine) => Promise<void>,
+  effects?: StructuralEffects,
+): Promise<void> {
   const e = await host.getEngine();
   let before = 0;
   /** Taken lazily on the first undo: until then the document is in the "after" state. */
@@ -34,7 +45,10 @@ export async function runStructural(host: StructuralHost, label: string, op: (e:
   await host.history.push({
     label,
     async do() {
-      if (applied) return restore(after);
+      if (applied) {
+        await restore(after);
+        return effects?.done();
+      }
       before = await e.snapshot();
       try {
         await op(e);
@@ -45,10 +59,12 @@ export async function runStructural(host: StructuralHost, label: string, op: (e:
       }
       applied = true;
       host.reloadDoc(await e.pageSizes());
+      effects?.done();
     },
     async undo() {
       if (!after) after = await e.snapshot();
       await restore(before);
+      effects?.undone();
     },
     dispose() {
       if (!applied) return;
