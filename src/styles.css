@@ -364,3 +364,4 @@ body.dragging .app[data-state='open'] .canvas-area::after {
 .sign-font[aria-checked='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sign-upload { justify-self: start; cursor: pointer; }
 .text-input { height: 34px; border: 1px solid var(--border-2); border-radius: 6px; padding: 0 10px; font: inherit; background: var(--bg); color: var(--fg); }
+.app[data-dirty='true'] .doc-title::after { content: ' •'; color: var(--fg-2); }

@@ -4,6 +4,7 @@ import { History } from '../edit/history';
 import { createDropzone, MAX_BYTES } from './dropzone';
 import { icon } from './icons';
 import { askPassword } from './password-dialog';
+import { confirmDialog } from './confirm-dialog';
 import { Ribbon } from './ribbon';
 import { showToast } from './toast';
 
@@ -114,6 +115,12 @@ export class App {
       }
     });
     mount.append(this.root);
+    window.addEventListener('beforeunload', (e) => {
+      if (this.doc && this.history.dirty) {
+        e.preventDefault();
+        e.returnValue = ''; // older browsers need a value to show the prompt
+      }
+    });
 
     this.startEngine();
   }
@@ -169,6 +176,15 @@ export class App {
     if (file.size > MAX_BYTES) {
       showToast(MESSAGES.tooLarge, 'error');
       return false;
+    }
+    if (this.doc && this.history.dirty) {
+      const discard = await confirmDialog({
+        title: 'Discard unsaved changes?',
+        body: `Your edits to "${this.doc.name}" haven't been saved.`,
+        confirm: 'Discard',
+        danger: true,
+      });
+      if (!discard) return false;
     }
     const token = ++this.openSeq;
     let cancelled = false;
@@ -257,7 +273,9 @@ export class App {
     this.redoButton.disabled = !this.doc || !h.canRedo();
     this.undoButton.title = h.canUndo() ? `Undo ${h.undoLabel()!.toLowerCase()} (⌘Z)` : 'Undo (⌘Z)';
     this.redoButton.title = h.canRedo() ? `Redo ${h.redoLabel()!.toLowerCase()} (⇧⌘Z)` : 'Redo (⇧⌘Z)';
-    this.root.dataset.dirty = String(!!this.doc && h.dirty);
+    const dirty = !!this.doc && h.dirty;
+    this.root.dataset.dirty = String(dirty);
+    if (this.doc) document.title = `${dirty ? '• ' : ''}${this.doc.name} — PDF Editor`;
   }
 
   /** The current state matches the file the user has (after a save). */
