@@ -95,3 +95,25 @@ fn replace_bytes_after_a_removal_keeps_pending_deletes_and_own_annotations() {
     assert!(mine.own, "and stays restylable");
     assert_eq!(d.purge_hidden().unwrap(), vec![check.clone()], "the pending delete still purges at save");
 }
+
+#[test]
+fn replace_with_password_and_undo_through_snapshots() {
+    // "protect": swap in encrypted bytes with their password
+    let mut d = open("three-pages.pdf");
+    let before = d.snapshot().unwrap();
+    d.replace_bytes_with_password(fixture("encrypted.pdf"), Some("secret".into())).unwrap();
+    assert!(d.was_encrypted());
+    let saved = d.save().unwrap();
+    assert_eq!(pdf_core::Document::open(pdfium(), saved, None).unwrap_err().code(), "password_required");
+    // undo of the protect: back to the open document
+    d.restore(&before).unwrap();
+    assert!(!d.was_encrypted());
+    // "unlock" then undo it: the encrypted state needs its password back
+    let mut e = open_pw("encrypted.pdf", "secret");
+    let locked = e.snapshot().unwrap();
+    e.replace_bytes_with_password(fixture("three-pages.pdf"), None).unwrap();
+    assert!(!e.was_encrypted());
+    e.restore(&locked).unwrap();
+    assert!(e.was_encrypted());
+    assert_eq!(e.page_count(), 3);
+}

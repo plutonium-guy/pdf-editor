@@ -44,9 +44,11 @@ test('opens via drag and drop', async ({ page }) => {
   await expect(page.getByTestId('page-count')).toHaveText('3');
 });
 
-test('opens corrupt file with error', async ({ page }) => {
+test('corrupt file offers repair; cancelling leaves nothing open', async ({ page }) => {
   await page.setInputFiles('input[type=file]', 'tests/fixtures/corrupt.pdf');
-  await expect(page.getByTestId('toast')).toHaveText("Couldn't open this file — it isn't a valid PDF.");
+  const dlg = page.getByRole('dialog', { name: 'This PDF looks damaged' });
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByTestId('dropzone')).toBeVisible();
   await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
   await expect(page.getByTestId('page-count')).toHaveText('3');

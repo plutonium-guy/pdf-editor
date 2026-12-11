@@ -12,6 +12,12 @@ impl Document<'_> {
         if rects.is_empty() {
             return Err(CoreError::Invalid("no redaction areas".into()));
         }
+        self.rasterize_page(index, rects, REDACT_DPI, false)
+    }
+
+    /// Replaces page `index` by one image of itself (annotations and fields burned in), with
+    /// `rects` painted black first; `gray` renders it in greyscale.
+    pub(crate) fn rasterize_page(&mut self, index: u32, rects: &[[f32; 4]], dpi: f32, gray: bool) -> Result<(), CoreError> {
         self.page(index)?; // range check
         self.garbage = true;
         // The page's annotations are burned into the image: their ids are gone.
@@ -30,17 +36,20 @@ impl Document<'_> {
             let pr = to_page_rect(&page, r)?;
             page.objects_mut().create_path_object_rect(pr, None, None, Some(PdfColor::BLACK))?;
         }
-        page.regenerate_content()?;
+        if !rects.is_empty() {
+            page.regenerate_content()?;
+        }
 
         // 3. Render unrotated (page space orientation) at REDACT_DPI.
         let rotation = page.rotation()?;
         page.set_rotation(PdfPageRenderRotation::None);
-        let scale = REDACT_DPI / 72.0;
+        let scale = dpi / 72.0;
         let (pw, ph) = (page.width().value, page.height().value);
         let cfg = PdfRenderConfig::new()
             .set_target_size((pw * scale).round() as i32, (ph * scale).round() as i32)
             .render_annotations(false)
             .render_form_data(false)
+            .use_grayscale_rendering(gray)
             .set_clear_color(PdfColor::WHITE);
         let mut image = {
             let bitmap = page.render_with_config(&cfg)?;

@@ -242,6 +242,11 @@ impl PdfDoc {
         Ok(self.doc.has_form())
     }
 
+    /// Protect / unlock / repair: the new bytes open with `password`.
+    pub fn replace_bytes_with_password(&mut self, bytes: Vec<u8>, password: Option<String>) -> Result<(), JsError> {
+        self.doc.replace_bytes_with_password(bytes, password).map_err(js)
+    }
+
     pub fn display_to_pdf(&self, page: u32, rect: Vec<f32>) -> Result<Vec<f32>, JsError> {
         let r = <[f32; 4]>::try_from(rect.as_slice()).map_err(|_| js(CoreError::Invalid("bad rect".into())))?;
         Ok(self.doc.display_to_pdf(page, r).map_err(js)?.to_vec())
@@ -249,6 +254,70 @@ impl PdfDoc {
 
     pub fn detect_fields(&self, page: u32) -> Result<JsValue, JsError> {
         to_js(&self.doc.detect_fields(page).map_err(js)?)
+    }
+
+    pub fn stamp_text(&mut self, items: JsValue, style: JsValue) -> Result<(), JsError> {
+        let items: Vec<crate::StampItem> = serde_wasm_bindgen::from_value(items).map_err(|e| js(CoreError::Invalid(format!("bad items: {e}"))))?;
+        let style: crate::StampStyle = serde_wasm_bindgen::from_value(style).map_err(|e| js(CoreError::Invalid(format!("bad style: {e}"))))?;
+        self.doc.stamp_text(&items, &style).map_err(js)
+    }
+
+    // --- images / colour ---
+
+    pub fn page_images(&self, page: u32) -> Result<JsValue, JsError> {
+        let imgs = self.doc.page_images(page).map_err(js)?;
+        let arr = js_sys::Array::new();
+        for i in imgs {
+            let o = js_sys::Object::new();
+            match i {
+                crate::ExtractedImage::Jpeg { bytes } => {
+                    js_sys::Reflect::set(&o, &"kind".into(), &"jpeg".into()).ok();
+                    js_sys::Reflect::set(&o, &"bytes".into(), &js_sys::Uint8Array::from(bytes.as_slice())).ok();
+                }
+                crate::ExtractedImage::Rgba { width, height, rgba } => {
+                    js_sys::Reflect::set(&o, &"kind".into(), &"rgba".into()).ok();
+                    js_sys::Reflect::set(&o, &"width".into(), &width.into()).ok();
+                    js_sys::Reflect::set(&o, &"height".into(), &height.into()).ok();
+                    js_sys::Reflect::set(&o, &"bytes".into(), &js_sys::Uint8Array::from(rgba.as_slice())).ok();
+                }
+            }
+            arr.push(&o);
+        }
+        Ok(arr.into())
+    }
+
+    /// Returns the pages left in colour because recolouring would move their text.
+    pub fn grayscale(&mut self, pages: Vec<u32>, rasterize: bool) -> Result<Vec<u32>, JsError> {
+        self.doc.grayscale(&pages, rasterize).map_err(js)
+    }
+
+    // --- page tools ---
+
+    pub fn crop_pages(&mut self, pages: Vec<u32>, margins: Vec<f32>) -> Result<(), JsError> {
+        let m = <[f32; 4]>::try_from(margins.as_slice()).map_err(|_| js(CoreError::Invalid("bad margins".into())))?;
+        self.doc.crop_pages(&pages, m).map_err(js)
+    }
+
+    pub fn flip_pages(&mut self, pages: Vec<u32>, horizontal: bool) -> Result<(), JsError> {
+        self.doc.flip_pages(&pages, horizontal).map_err(js)
+    }
+
+    pub fn resize_pages(&mut self, pages: Vec<u32>, width: f32, height: f32) -> Result<(), JsError> {
+        self.doc.resize_pages(&pages, (width, height)).map_err(js)
+    }
+
+    pub fn n_up(&self, cols: u8, rows: u8, width: f32, height: f32) -> Result<Vec<u8>, JsError> {
+        self.doc.n_up(cols, rows, (width, height)).map_err(js)
+    }
+
+    pub fn split_pages_in_half(&mut self, pages: Vec<u32>) -> Result<(), JsError> {
+        self.doc.split_pages_in_half(&pages).map_err(js)
+    }
+
+    /// `kinds` empty = all kinds.
+    pub fn remove_annotations(&mut self, kinds: JsValue) -> Result<u32, JsError> {
+        let k: Vec<crate::AnnotKind> = serde_wasm_bindgen::from_value(kinds).map_err(|e| js(CoreError::Invalid(format!("bad kinds: {e}"))))?;
+        self.doc.remove_annotations(if k.is_empty() { None } else { Some(&k) }).map_err(js)
     }
 
     // --- forms ---

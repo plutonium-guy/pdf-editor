@@ -5,7 +5,7 @@ import { showToast } from './toast';
 export const saveSettings = { flatten: false };
 
 /** Downloads the current document as "{same name}.pdf". */
-export async function saveDocument(app: App): Promise<void> {
+export async function saveDocument(app: App, opts: { transform?: (bytes: Uint8Array) => Promise<Uint8Array> } = {}): Promise<void> {
   const doc = app.doc;
   if (!doc) return;
   if (app.beforeSave && !(await app.beforeSave())) return;
@@ -15,6 +15,7 @@ export async function saveDocument(app: App): Promise<void> {
   const active = document.activeElement as HTMLElement | null;
   if (active && app.root.contains(active) && active.matches('textarea, input[type=text]')) active.blur();
   let bytes: Uint8Array;
+  let point = 0;
   const flatten = saveSettings.flatten && doc.info.hasForm;
   try {
     const engine = await app.getEngine();
@@ -22,14 +23,24 @@ export async function saveDocument(app: App): Promise<void> {
       const saved = await engine.save({ flatten });
       // Deleted foreign annotations are gone from the file now; their undo entries can't apply.
       app.history.dropIds(saved.purged);
-      app.markSaved();
+      point = app.history.checkpoint();
       return saved.bytes;
     });
   } catch (e) {
     showToast(`Couldn't save: ${(e as { message?: string }).message ?? e}`, 'error');
     return;
   }
+  if (opts.transform) {
+    try {
+      bytes = await opts.transform(bytes);
+    } catch (e) {
+      showToast(`Couldn't finish: ${(e as { message?: string }).message ?? e}`, 'error');
+      return;
+    }
+  }
   downloadBytes(bytes, /\.pdf$/i.test(doc.name) ? doc.name : `${doc.name}.pdf`);
+  // Only now is the document saved (a failed transform downloads nothing).
+  app.history.markCleanAt(point);
   if (flatten) showToast('Saved with form fields flattened');
 }
 

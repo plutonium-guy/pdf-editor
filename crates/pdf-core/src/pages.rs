@@ -14,6 +14,8 @@ pub struct Snapshot {
     pub bytes: Vec<u8>,
     annots: crate::annot::AnnotMap,
     garbage: bool,
+    /// The password these bytes open with (protect / unlock change it).
+    password: Option<String>,
 }
 
 fn invalid(msg: &str) -> CoreError {
@@ -40,7 +42,7 @@ fn turns_of(r: PdfPageRenderRotation) -> u32 {
 
 impl Document<'_> {
     pub fn snapshot(&self) -> Result<Snapshot, CoreError> {
-        Ok(Snapshot { bytes: self.doc.save_to_bytes()?, annots: self.annots.clone(), garbage: self.garbage })
+        Ok(Snapshot { bytes: self.doc.save_to_bytes()?, annots: self.annots.clone(), garbage: self.garbage, password: self.password().map(str::to_string) })
     }
 
     /// Reloads `s.bytes` (with this document's password) and puts its id map back.
@@ -50,7 +52,8 @@ impl Document<'_> {
 
     /// `restore` with the snapshot's bytes handed over (no copy).
     pub fn restore_bytes(&mut self, bytes: Vec<u8>, s: &Snapshot) -> Result<(), CoreError> {
-        let doc = load(self.pdfium, bytes, self.password())?;
+        let doc = load(self.pdfium, bytes, s.password.as_deref())?;
+        self.set_password(s.password.clone());
         self.doc = doc;
         self.fonts.reset_tokens();
         self.annots.restore_from(&s.annots);
@@ -94,6 +97,18 @@ impl Document<'_> {
         });
         self.garbage = true;
         Ok(())
+    }
+
+    /// Replaces the document with `bytes` that open with `password` (protect / unlock / repair).
+    /// Annotation ids follow their annotations as in `replace_bytes`.
+    pub fn replace_bytes_with_password(&mut self, bytes: Vec<u8>, password: Option<String>) -> Result<(), CoreError> {
+        let old = self.password().map(str::to_string);
+        self.set_password(password);
+        let r = self.replace_bytes(bytes);
+        if r.is_err() {
+            self.set_password(old);
+        }
+        r
     }
 
     /// A display-space rect as PDF user space `[x, y, w, h]` (origin bottom-left).

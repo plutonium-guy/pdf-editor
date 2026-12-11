@@ -8,6 +8,7 @@ import { askPassword } from '../password-dialog';
 import { baseName, downloadBytes } from '../save';
 import { showToast } from '../toast';
 import { PageGrid } from './grid';
+import { PageTools } from './page-tools';
 import { everyN, parseRanges, rangeLabel } from './ranges';
 import { zipStore } from './zip';
 
@@ -39,6 +40,7 @@ export class PagesTab {
       { id: 'pages-extract', label: 'Extract', icon: 'extract', showLabel: true, onSelect: () => void this.extract() },
       { id: 'pages-add', label: 'Add files', icon: 'merge', showLabel: true, onSelect: () => this.picker.click() },
       { id: 'pages-split', label: 'Split', icon: 'split', showLabel: true, onSelect: () => void this.split() },
+      { id: 'pages-tools', el: new PageTools(app, this.grid).button() },
     ]);
     this.picker = document.createElement('input');
     this.picker.type = 'file';

@@ -3,7 +3,7 @@
 // pdf-core (wasm-bindgen ES module), then binds them together. attachWasmExports() publishes
 // the function table where pdfium-render looks for it (see scripts/build-core.sh).
 import { SnapshotStore } from './snapshot-store';
-import { parseCoreError, type AnnotData, type DocInfo, type PageSizes, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
+import { parseCoreError, type AnnotData, type DocInfo, type PageImage, type PageSizes, type Rect, type Request, type Response, type ReadyMessage } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope & { __PDFIUM_CONFIG__: Record<string, unknown> };
 
@@ -36,8 +36,18 @@ interface PdfDoc {
   font_load(key: string, bytes: Uint8Array): void;
   export_bytes(): Uint8Array;
   detect_fields(page: number): unknown;
+  stamp_text(items: unknown, style: unknown): void;
+  page_images(page: number): PageImage[];
+  grayscale(pages: Uint32Array, rasterize: boolean): Uint32Array;
+  crop_pages(pages: Uint32Array, margins: Float32Array): void;
+  flip_pages(pages: Uint32Array, horizontal: boolean): void;
+  resize_pages(pages: Uint32Array, w: number, h: number): void;
+  n_up(cols: number, rows: number, w: number, h: number): Uint8Array;
+  split_pages_in_half(pages: Uint32Array): void;
+  remove_annotations(kinds: unknown): number;
   replace_bytes(bytes: Uint8Array, reset: Uint32Array): boolean;
   display_to_pdf(page: number, rect: Float32Array): Float32Array;
+  replace_bytes_with_password(bytes: Uint8Array, password: string | undefined): void;
   text_objects(page: number): unknown;
   text_object_at(page: number, x: number, y: number): unknown;
   text_edit(page: number, index: number, edit: unknown): void;
@@ -238,6 +248,33 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
     case 'linkRestore':
       requireDoc(req.docId).link_restore(req.linkId);
       return [null, []];
+    case 'pageImages': {
+      const imgs = requireDoc(req.docId).page_images(req.page);
+      return [imgs, imgs.map((i) => i.bytes.buffer as ArrayBuffer)];
+    }
+    case 'grayscale':
+      return [Array.from(requireDoc(req.docId).grayscale(new Uint32Array(req.pages), req.rasterize)), []];
+    case 'cropPages':
+      requireDoc(req.docId).crop_pages(new Uint32Array(req.pages), new Float32Array(req.margins));
+      return [sizesOf(requireDoc(req.docId)), []];
+    case 'flipPages':
+      requireDoc(req.docId).flip_pages(new Uint32Array(req.pages), req.horizontal);
+      return [sizesOf(requireDoc(req.docId)), []];
+    case 'resizePages':
+      requireDoc(req.docId).resize_pages(new Uint32Array(req.pages), req.size[0], req.size[1]);
+      return [sizesOf(requireDoc(req.docId)), []];
+    case 'nUp': {
+      const bytes = requireDoc(req.docId).n_up(req.cols, req.rows, req.sheet[0], req.sheet[1]);
+      return [bytes, [bytes.buffer]];
+    }
+    case 'splitInHalf':
+      requireDoc(req.docId).split_pages_in_half(new Uint32Array(req.pages));
+      return [sizesOf(requireDoc(req.docId)), []];
+    case 'removeAnnotations':
+      return [requireDoc(req.docId).remove_annotations(req.kinds), []];
+    case 'stampText':
+      requireDoc(req.docId).stamp_text(req.items, req.style);
+      return [null, []];
     case 'detectFields':
       return [requireDoc(req.docId).detect_fields(req.page), []];
     case 'exportBytes': {
@@ -248,6 +285,11 @@ async function handle(req: Request): Promise<[unknown, Transferable[]]> {
       const doc = requireDoc(req.docId);
       const hasForm = doc.replace_bytes(new Uint8Array(req.bytes), new Uint32Array(req.reset));
       return [{ hasForm, pageSizes: sizesOf(doc) }, []];
+    }
+    case 'replaceBytesWithPassword': {
+      const doc = requireDoc(req.docId);
+      doc.replace_bytes_with_password(new Uint8Array(req.bytes), req.password);
+      return [sizesOf(doc), []];
     }
     case 'displayToPdf':
       return [[...requireDoc(req.docId).display_to_pdf(req.page, new Float32Array(req.rect))], []];

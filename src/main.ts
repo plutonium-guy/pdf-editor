@@ -13,6 +13,7 @@ import { ObjectEdits } from './edit/objects';
 import { FieldCreator } from './ui/forms/create';
 import { FieldEditor } from './ui/forms/edit';
 import { FieldDetector } from './ui/forms/detect';
+import { DocTools } from './ui/doc/tools';
 import { FormsTab } from './ui/forms/forms';
 import { PagesTab } from './ui/pages/tools';
 import { RedactionMarks } from './edit/redactions';
@@ -65,6 +66,7 @@ setupSave(app);
 // Annotations: one store per open document; every change re-renders the pages it touched.
 let store: AnnotStore | null = null;
 const fontLibrary = new FontLibrary(import.meta.env.BASE_URL + 'fonts/');
+const docTools = new DocTools(app, fontLibrary);
 setSignatureFonts(async () => {
   const list = await fontLibrary.families();
   const out: [string, string][] = [];
@@ -104,6 +106,8 @@ app.ribbon.onChange(() => {
 let forms: FormStore | null = null;
 const formsTab = new FormsTab(app, viewer, () => forms);
 const objectEdits = new ObjectEdits(app);
+docTools.objects = objectEdits;
+docTools.viewer = viewer;
 const fieldCreator = new FieldCreator(app, viewer, objectEdits);
 formsTab.onAddField = (t) => fieldCreator.start(t);
 const fieldDetector = new FieldDetector(app, viewer, objectEdits);
@@ -208,6 +212,8 @@ async function applyRedactions(confirmFirst: boolean): Promise<boolean> {
       },
       { effects: { done: () => marks.replaceAll([]), undone: () => marks.replaceAll(saved) } },
     );
+    // Awaited: "Apply and save" must not save before the details are cleaned up.
+    await docTools.offerCleanup().catch((e) => showToast(`Couldn't check bookmarks and properties: ${(e as { message?: string }).message ?? e}`, 'error'));
     return true;
   } catch (e) {
     showToast(`Couldn't apply redactions: ${(e as { message?: string }).message ?? e}`, 'error');
