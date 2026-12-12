@@ -58,7 +58,10 @@ impl Document<'_> {
         }
         let fill = color(&s.color, s.opacity)?;
         let font = match &s.font_family {
-            Some(f) => self.font_token(&style_key(f, s.bold, false)),
+            Some(f) => {
+                let all: String = items.iter().map(|i| i.text.as_str()).collect();
+                self.font_token(&style_key(f, s.bold, false), &all)
+            }
             None => None,
         };
         let font = font.unwrap_or_else(|| if s.bold { self.doc.fonts_mut().helvetica_bold() } else { self.doc.fonts_mut().helvetica() });

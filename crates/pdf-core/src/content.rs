@@ -215,7 +215,7 @@ impl Document<'_> {
         let token = match &family {
             Some(f) => {
                 let key = style_key(f, e.bold.unwrap_or(current.bold), e.italic.unwrap_or(current.italic));
-                Some(self.font_token(&key).ok_or_else(|| CoreError::Invalid(format!("font {key} is not loaded")))?)
+                Some(self.font_token(&key, &e.text).ok_or_else(|| CoreError::Invalid(format!("font {key} is not loaded")))?)
             }
             None => None,
         };

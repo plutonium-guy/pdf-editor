@@ -739,14 +739,15 @@ impl Document<'_> {
     /// Builds `data` at the end of the page's annotations; on failure removes any partial one.
     fn append(&mut self, page: u32, data: &AnnotData, contents: Option<&str>) -> Result<(), CoreError> {
         let fonts = self.fonts();
+        let text = data.text.as_deref().unwrap_or("");
         let custom = match (&data.font_family, data.kind) {
-            (Some(f), AnnotKind::Text) => self.font_token(&crate::fonts::style_key(f, data.bold, data.italic)),
+            (Some(f), AnnotKind::Text) => self.font_token(&crate::fonts::style_key(f, data.bold, data.italic), text),
             // Stamps are bold by design.
-            (Some(f), AnnotKind::Stamp) => self.font_token(&crate::fonts::style_key(f, true, data.italic)),
+            (Some(f), AnnotKind::Stamp) => self.font_token(&crate::fonts::style_key(f, true, data.italic), text),
             _ => None,
         };
         let custom_regular = match (&data.font_family, data.kind) {
-            (Some(f), AnnotKind::Stamp) => self.font_token(&crate::fonts::style_key(f, false, false)),
+            (Some(f), AnnotKind::Stamp) => self.font_token(&crate::fonts::style_key(f, false, false), text),
             _ => None,
         };
         let mut p = load_page(&self.doc, page)?;

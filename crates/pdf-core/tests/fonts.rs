@@ -70,3 +70,59 @@ fn unknown_family_falls_back_to_helvetica() {
     let img = d.render(0, 1.0).unwrap();
     assert!(dark(&img, [72, 100, 200, 40]) > 50);
 }
+
+fn flat_text(saved: Vec<u8>) -> String {
+    let r = open_bytes(saved);
+    open_bytes(r.flattened_copy().unwrap()).page_text(0).unwrap().replace('\u{a0}', " ")
+}
+
+#[test]
+fn loading_fonts_alone_does_not_grow_the_file() {
+    let mut d = open("three-pages.pdf");
+    let base = d.save().unwrap().len();
+    d.font_load("Lato|regular", font("Lato-regular.ttf")).unwrap();
+    d.font_load("Liberation Sans|regular", font("LiberationSans-regular.ttf")).unwrap();
+    let after = d.save().unwrap().len();
+    assert!(after < base + 1024, "{base} → {after}");
+}
+
+#[test]
+fn text_box_embeds_a_small_subset_of_the_font() {
+    let mut d = open("three-pages.pdf");
+    let base = d.save().unwrap().len();
+    d.font_load("Lato|regular", font("Lato-regular.ttf")).unwrap();
+    d.annot_create(0, &text_box("Hello world, café", Some("Lato"), false), None).unwrap();
+    let img = d.render(0, 1.0).unwrap();
+    assert!(dark(&img, [72, 100, 200, 40]) > 100, "glyphs render");
+    let saved = d.save().unwrap();
+    assert!(saved.len() < base + 60_000, "{base} → {} (full font is 657 KB)", saved.len());
+    assert!(flat_text(saved).contains("Hello world, café"));
+}
+
+#[test]
+fn text_outside_the_first_subset_still_renders_and_extracts() {
+    let mut d = open("three-pages.pdf");
+    d.font_load("Lato|regular", font("Lato-regular.ttf")).unwrap();
+    d.annot_create(0, &text_box("abc", Some("Lato"), false), None).unwrap();
+    let mut second = text_box("Ωμέγα ŞĞ €", Some("Lato"), false);
+    second.rect = Some([72.0, 300.0, 400.0, 40.0]);
+    d.annot_create(0, &second, None).unwrap();
+    let img = d.render(0, 1.0).unwrap();
+    assert!(dark(&img, [72, 300, 200, 40]) > 100, "new glyphs render");
+    let text = flat_text(d.save().unwrap());
+    assert!(text.contains("abc") && text.contains("Ωμέγα ŞĞ €"), "{text:?}");
+}
+
+#[test]
+fn many_text_boxes_share_one_subset() {
+    let mut d = open("three-pages.pdf");
+    let base = d.save().unwrap().len();
+    d.font_load("Liberation Sans|regular", font("LiberationSans-regular.ttf")).unwrap();
+    for i in 0..10 {
+        let mut t = text_box(&format!("Line number {i}"), Some("Liberation Sans"), false);
+        t.rect = Some([72.0, 60.0 + i as f32 * 50.0, 400.0, 40.0]);
+        d.annot_create(0, &t, None).unwrap();
+    }
+    let saved = d.save().unwrap();
+    assert!(saved.len() < base + 80_000, "{base} → {}", saved.len());
+}

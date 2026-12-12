@@ -14,6 +14,7 @@ mod pages;
 mod pagetools;
 mod redact;
 mod stamp;
+mod subset;
 mod images;
 mod ocr;
 mod text;
