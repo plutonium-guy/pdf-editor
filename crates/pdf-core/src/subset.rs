@@ -249,12 +249,51 @@ pub(crate) fn subset_ttf(ttf: &[u8], chars: &BTreeSet<char>) -> Option<Vec<u8>> 
         (Tag::from_bytes(b"cmap"), cmap_table(&map)),
         (Tag::from_bytes(b"post"), post),
     ];
-    for name in [b"OS/2", b"name"] {
-        if let Some(d) = t(name) {
-            tables.push((Tag::from_bytes(name), d.to_vec()));
+    if let Some(d) = t(b"OS/2") {
+        tables.push((Tag::from_bytes(b"OS/2"), d.to_vec()));
+    }
+    tables.push((Tag::from_bytes(b"name"), name_table(&face, chars)));
+    Some(write_font(tables))
+}
+
+/// The six capital letters tagging a subset ("ABCDEF+Name"), derived from what it covers.
+fn subset_tag(chars: &BTreeSet<char>) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for c in chars {
+        h = (h ^ *c as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    (0..6).map(|i| (b'A' + ((h >> (i * 5)) % 26) as u8) as char).collect()
+}
+
+/// A name table with the font's copyright, names and licence, the PostScript name tagged as
+/// a subset. PDFium uses that name as the BaseFont, and names a page's font resources by
+/// BaseFont: two subsets of one font on a page must not share it.
+fn name_table(face: &Face, chars: &BTreeSet<char>) -> Vec<u8> {
+    let get = |id: u16| {
+        face.names().into_iter().filter(|n| n.name_id == id).find_map(|n| if n.is_unicode() { n.to_string() } else { None })
+    };
+    let mut records: Vec<(u16, String)> = Vec::new();
+    for id in [0u16, 1, 2, 3, 4, 5, 6, 13, 14] {
+        if let Some(v) = get(id) {
+            let v = if id == 6 { format!("{}+{v}", subset_tag(chars)) } else { v };
+            records.push((id, v));
         }
     }
-    Some(write_font(tables))
+    let mut strings = Vec::new();
+    let mut out = Vec::new();
+    let count = records.len() as u16;
+    for v in [0u16, count, 6 + 12 * count] {
+        out.extend_from_slice(&v.to_be_bytes());
+    }
+    for (id, v) in &records {
+        let bytes: Vec<u8> = v.encode_utf16().flat_map(|u| u.to_be_bytes()).collect();
+        for x in [3u16, 1, 0x409, *id, bytes.len() as u16, strings.len() as u16] {
+            out.extend_from_slice(&x.to_be_bytes());
+        }
+        strings.extend(bytes);
+    }
+    out.extend(strings);
+    out
 }
 
 #[cfg(test)]
@@ -282,6 +321,8 @@ mod tests {
             }
         }
         assert_eq!(f.glyph_index('Z'), None);
+        let ps = f.names().into_iter().find(|n| n.name_id == 6).and_then(|n| n.to_string()).unwrap();
+        assert!(ps.len() == "ABCDEF+LiberationSans".len() && ps.ends_with("+LiberationSans"), "{ps}");
     }
 
     #[test]

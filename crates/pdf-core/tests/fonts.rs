@@ -126,3 +126,20 @@ fn many_text_boxes_share_one_subset() {
     let saved = d.save().unwrap();
     assert!(saved.len() < base + 80_000, "{base} → {}", saved.len());
 }
+
+#[test]
+fn stamp_capitals_outside_the_base_set_survive() {
+    let mut d = open("three-pages.pdf");
+    d.font_load("Lato|bold", font("Lato-bold.ttf")).unwrap();
+    d.font_load("Lato|regular", font("Lato-regular.ttf")).unwrap();
+    let stamp = AnnotData {
+        rect: Some([72.0, 100.0, 300.0, 50.0]),
+        text: Some("zażółć œuvre".into()),
+        font_family: Some("Lato".into()),
+        color: "#e5484d".into(),
+        ..AnnotData::new(AnnotKind::Stamp)
+    };
+    d.annot_create(0, &stamp, None).unwrap();
+    let text = flat_text(d.save().unwrap());
+    assert!(text.contains("ZAŻÓŁĆ ŒUVRE"), "{text:?}");
+}

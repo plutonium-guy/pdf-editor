@@ -14,6 +14,15 @@ pub(crate) struct FontRegistry {
     /// Every character drawn with each font so far (survives reloads), so a new subset
     /// covers the old text too and later edits rarely need another embed.
     seen: HashMap<String, BTreeSet<char>>,
+    /// PostScript name → key, to recognise text already set in one of our subsets.
+    ps_names: HashMap<String, String>,
+}
+
+impl FontRegistry {
+    /// The key of the loaded bundled font named `ps_name` (subset tag stripped), if any.
+    pub(crate) fn key_for(&self, ps_name: &str) -> Option<&str> {
+        self.ps_names.get(ps_name).map(String::as_str)
+    }
 }
 
 impl FontRegistry {
@@ -40,8 +49,14 @@ impl Document<'_> {
         }
         // Validate now so a broken file fails here, not at first use. Nothing is embedded
         // until text is drawn with the font.
-        if ttf_parser::Face::parse(&ttf, 0).is_err() {
-            return Err(CoreError::Invalid("font could not be loaded".into()));
+        let face = ttf_parser::Face::parse(&ttf, 0).map_err(|_| CoreError::Invalid("font could not be loaded".into()))?;
+        let ps = face
+            .names()
+            .into_iter()
+            .find(|n| n.name_id == ttf_parser::name_id::POST_SCRIPT_NAME && n.is_unicode())
+            .and_then(|n| n.to_string());
+        if let Some(ps) = ps {
+            self.fonts.ps_names.insert(ps, key.to_string());
         }
         self.fonts.tokens.remove(key);
         self.fonts.bytes.insert(key.to_string(), ttf);

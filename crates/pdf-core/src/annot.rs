@@ -810,7 +810,9 @@ impl Document<'_> {
     /// Builds `data` at the end of the page's annotations; on failure removes any partial one.
     fn append(&mut self, page: u32, data: &AnnotData, contents: Option<&str>) -> Result<(), CoreError> {
         let fonts = self.fonts();
-        let text = data.text.as_deref().unwrap_or("");
+        // Stamps draw their first line upper-cased: the subset must cover both cases.
+        let raw = data.text.as_deref().unwrap_or("");
+        let text = &format!("{raw}{}", raw.to_uppercase());
         let custom = match (&data.font_family, data.kind) {
             (Some(f), AnnotKind::Text) => self.font_token(&crate::fonts::style_key(f, data.bold, data.italic), text),
             // Stamps are bold by design.
