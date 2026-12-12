@@ -315,7 +315,9 @@ body.dragging .app[data-state='open'] .canvas-area::after {
 .text-editor { position: absolute; z-index: 3; resize: none; overflow: hidden; border: 1px dashed var(--accent); background: rgba(255, 255, 255, 0.9); font-family: Helvetica, Arial, sans-serif; line-height: 1.2; padding: 1px 2px; outline: none; }
 
 /* selection + properties */
-.annot-selection { position: absolute; z-index: 2; border: 1.5px dashed var(--accent); border-radius: 2px; pointer-events: none; box-sizing: border-box; }
+.annot-selection { position: absolute; z-index: 2; border: 1.5px dashed var(--accent); border-radius: 2px; box-sizing: border-box; cursor: move; touch-action: none; }
+/* Above the box, clear of the corner handles. */
+.annot-selection .annot-bin { top: -36px; right: -2px; }
 .annot-hover { position: absolute; z-index: 2; border: 1px dashed var(--accent); border-radius: 2px; pointer-events: none; box-sizing: border-box; }
 .annot-bin { position: absolute; top: -13px; right: -13px; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border-2); border-radius: 50%; background: var(--bg); color: var(--danger); box-shadow: var(--shadow); cursor: pointer; pointer-events: auto; z-index: 1; }
 .annot-bin:hover { background: var(--danger); color: #fff; border-color: var(--danger); }

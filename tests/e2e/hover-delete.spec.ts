@@ -87,3 +87,40 @@ test('hovering an edit in Select mode shows the move cursor', async ({ page }) =
   await hover(page, [200, 250]);
   await expect(page.locator('.viewer')).toHaveAttribute('data-hover-move', 'true');
 });
+
+test('the bin does not cover the top-right resize handle', async ({ page }) => {
+  await rect(page);
+  await page.keyboard.press('v');
+  await clickAt(page, 0, [200, 250]);
+  const h = await page.locator('.handle[data-handle=ne]').boundingBox();
+  const hit = await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) as HTMLElement).dataset.handle ?? null, [h!.x + h!.width / 2, h!.y + h!.height / 2]);
+  expect(hit).toBe('ne');
+});
+
+test('the Text box tool still makes a new box on top of a shape', async ({ page }) => {
+  await rect(page);
+  await tool(page, 'Text box').click();
+  await clickAt(page, 0, [200, 250]);
+  await expect(page.getByRole('textbox', { name: 'Text box' })).toBeVisible();
+});
+
+test('a cancelled press (e.g. touch scroll) leaves no drag behind', async ({ page }) => {
+  await rect(page);
+  await page.keyboard.press('v');
+  const a = await toClient(page, 0, [200, 250]);
+  await page.mouse.move(a[0], a[1]);
+  await page.mouse.down();
+  await page.evaluate(() => document.querySelector('.viewer')!.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })));
+  const b = await toClient(page, 0, [300, 400]);
+  await page.mouse.move(b[0], b[1], { steps: 4 });
+  await page.mouse.up();
+  await expect(undoButton(page)).toHaveAttribute('title', /add rectangle/);
+});
+
+test('a selected edit can be dragged by touch (no page scroll grabs it)', async ({ page }) => {
+  await rect(page);
+  await page.keyboard.press('v');
+  await clickAt(page, 0, [200, 250]);
+  const css = await page.locator('.annot-selection').evaluate((el) => [getComputedStyle(el).touchAction, getComputedStyle(el).pointerEvents]);
+  expect(css).toEqual(['none', 'auto']);
+});

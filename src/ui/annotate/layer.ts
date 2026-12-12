@@ -117,10 +117,10 @@ export class AnnotationLayer {
     const p = this.point(page, e);
     if (tool === 'note' || tool === 'stamp') return void this.place(page, tool, p);
     if (tool === 'text') {
-      // Pressing an existing edit picks it up (Select handles the press next) instead of
+      // Pressing an existing text box picks it up (Select handles the press next) instead of
       // starting a new text box on top of it.
       const items = this.store()?.cached(page);
-      if (items && topmostAt(items, p)) return this.tools.setTool('select');
+      if (items && topmostAt(items, p)?.kind === 'text') return this.tools.setTool('select');
       return this.openEditor(page, p);
     }
     const [w, h] = this.viewer.pageSize(page);
