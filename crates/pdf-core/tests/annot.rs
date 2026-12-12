@@ -484,3 +484,19 @@ fn resize_and_back_restores_path_points() {
         assert!((g[0] - w[0]).abs() < 0.01 && (g[1] - w[1]).abs() < 0.01, "{got:?}");
     }
 }
+
+#[test]
+fn jpeg_image_is_embedded_as_jpeg() {
+    let mut d = open("three-pages.pdf");
+    // photo.jpg: 160×100, left half red, right half blue. The bytes are the JPEG file itself.
+    let jpeg = fixture("photo.jpg");
+    let data = AnnotData { rect: Some([100.0, 300.0, 160.0, 100.0]), image: Some(ImageData { width: 160, height: 100, rgba: jpeg }), ..AnnotData::new(AnnotKind::Image) };
+    d.annot_create(0, &data, None).unwrap();
+    let img = render(&d, 0);
+    let [r, _, b] = px(&img, 140, 350);
+    assert!(r > 180 && b < 120, "left half red: {:?}", px(&img, 140, 350));
+    let [r, _, b] = px(&img, 230, 350);
+    assert!(b > 180 && r < 120, "right half blue");
+    let saved = d.save().unwrap();
+    assert!(saved.windows(9).any(|w| w == b"DCTDecode"), "stored as JPEG");
+}

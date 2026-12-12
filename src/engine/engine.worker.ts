@@ -81,7 +81,8 @@ interface PdfDoc {
 /** Splits the image off so pixel bytes cross into Rust as one copy, not via serde. */
 function splitImage(data: AnnotData): [Omit<AnnotData, 'image'>, Uint8Array | undefined, number, number] {
   const { image, ...rest } = data;
-  return [rest, image?.rgba, image?.width ?? 0, image?.height ?? 0];
+  // A JPEG goes across as the file itself; Rust tells it apart by its length and marker.
+  return [rest, image?.jpeg ?? image?.rgba, image?.width ?? 0, image?.height ?? 0];
 }
 
 function rects(flat: Float32Array): Rect[] {

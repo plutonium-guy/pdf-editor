@@ -11,13 +11,25 @@ import { runStructural } from '../../edit/structure';
 import type { AnnotateTools } from './tools';
 import type { Selection } from './selection';
 import { showToast } from '../toast';
+import { jpegComponents, jpegOrientation } from '../../edit/image-files';
 
 const MAX_SIDE = 2000;
 
-/** Decodes a picture to RGBA, at most MAX_SIDE px on its longer side. */
+/**
+ * Decodes a picture to RGBA, at most MAX_SIDE px on its longer side. An upright grey or RGB
+ * JPEG that needs no downscaling is kept as the JPEG file itself: re-encoded as pixels, a
+ * photo would be several times larger in the PDF.
+ */
 export async function decodeImage(file: Blob): Promise<Rgba> {
   const bmp = await createImageBitmap(file);
   try {
+    if (Math.max(bmp.width, bmp.height) <= MAX_SIDE) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const c = jpegComponents(bytes);
+      if ((c === 1 || c === 3) && jpegOrientation(bytes) === 1) {
+        return { width: bmp.width, height: bmp.height, rgba: new Uint8Array(0), jpeg: bytes };
+      }
+    }
     const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
     const [w, h] = [Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k))];
     const c = new OffscreenCanvas(w, h);

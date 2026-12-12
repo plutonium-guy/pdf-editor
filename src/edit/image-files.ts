@@ -41,6 +41,20 @@ function readOrientation(b: Uint8Array): number {
   return 1;
 }
 
+/** Colour components in a JPEG's frame header (0 when there is none or it is unreadable). */
+export function jpegComponents(b: Uint8Array): number {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return 0;
+  for (let i = 2; i + 9 < b.length; ) {
+    if (b[i] !== 0xff) return 0;
+    const m = b[i + 1];
+    if (m === 0xd9 || m === 0xda) return 0;
+    // SOF0–SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return b[i + 9];
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return 0;
+}
+
 /** Bytes pdf-lib can embed, upright, with pixel dimensions. */
 export async function prepareImage(file: File): Promise<ImageInput> {
   const bytes = new Uint8Array(await file.arrayBuffer());

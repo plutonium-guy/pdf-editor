@@ -53,11 +53,12 @@ export type AnnotKind =
   | 'highlight' | 'underline' | 'strikeout' | 'ink' | 'rect' | 'ellipse' | 'line' | 'arrow'
   | 'note' | 'text' | 'stamp' | 'image' | 'other';
 
-/** RGBA8 pixels, row-major. */
+/** RGBA8 pixels, row-major; or, with `jpeg`, a JPEG file embedded as it is (`rgba` empty). */
 export interface ImageData {
   width: number;
   height: number;
   rgba: Uint8Array;
+  jpeg?: Uint8Array;
 }
 
 /** Everything needed to (re)build an annotation this editor creates. Geometry in display points. */

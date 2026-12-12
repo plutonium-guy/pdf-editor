@@ -45,12 +45,74 @@ impl AnnotKind {
     }
 }
 
-/// RGBA8 pixels, row-major. Not serialized: the wasm layer passes it as a separate byte array.
+/// RGBA8 pixels, row-major, or (when the bytes are a JPEG file rather than width*height*4
+/// pixels) a JPEG embedded as it is. Not serialized: the wasm layer passes it as a separate
+/// byte array.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageData {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl ImageData {
+    pub(crate) fn is_jpeg(&self) -> bool {
+        self.rgba.len() != (self.width as usize * self.height as usize * 4) && self.rgba.starts_with(&[0xff, 0xd8, 0xff])
+    }
+}
+
+/// Colour components in a JPEG's frame header (0 when unreadable).
+fn jpeg_components(b: &[u8]) -> u8 {
+    let mut i = 2;
+    while i + 9 < b.len() && b[i] == 0xff {
+        let m = b[i + 1];
+        if m == 0xd9 || m == 0xda {
+            return 0;
+        }
+        if (0xc0..=0xcf).contains(&m) && ![0xc4, 0xc8, 0xcc].contains(&m) {
+            return b[i + 9];
+        }
+        i += 2 + ((b[i + 2] as usize) << 8 | b[i + 3] as usize);
+    }
+    0
+}
+
+/// A one-point-square PDF page showing the JPEG `img` stretched over it.
+fn jpeg_pdf(img: &ImageData) -> Result<Vec<u8>, CoreError> {
+    let space = match jpeg_components(&img.rgba) {
+        1 => "DeviceGray",
+        3 => "DeviceRGB",
+        _ => return Err(CoreError::Invalid("only greyscale and RGB JPEGs can be embedded".into())),
+    };
+    let content = b"q 1 0 0 1 0 0 cm /Im0 Do Q";
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut obj = |out: &mut Vec<u8>, head: String, stream: Option<&[u8]>| {
+        offsets.push(out.len());
+        out.extend_from_slice(head.as_bytes());
+        if let Some(s) = stream {
+            out.extend_from_slice(b"stream\n");
+            out.extend_from_slice(s);
+            out.extend_from_slice(b"\nendstream");
+        }
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    obj(&mut out, "1 0 obj <</Type/Catalog/Pages 2 0 R>>".into(), None);
+    obj(&mut out, "2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>>".into(), None);
+    obj(&mut out, "3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 1 1]/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>".into(), None);
+    obj(
+        &mut out,
+        format!("4 0 obj <</Type/XObject/Subtype/Image/Width {}/Height {}/ColorSpace/{space}/BitsPerComponent 8/Filter/DCTDecode/Length {}>>", img.width, img.height, img.rgba.len()),
+        Some(&img.rgba),
+    );
+    obj(&mut out, format!("5 0 obj <</Length {}>>", content.len()), Some(content));
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for o in &offsets {
+        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer <</Size 6/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -445,7 +507,7 @@ fn validate(d: &AnnotData) -> Result<(), CoreError> {
         AnnotKind::Image => {
             need(d.rect.is_some(), "rect")?;
             let img = d.image.as_ref().ok_or_else(|| CoreError::Invalid("image missing".into()))?;
-            let len_ok = img.width > 0 && img.height > 0 && img.rgba.len() == (img.width * img.height * 4) as usize;
+            let len_ok = img.width > 0 && img.height > 0 && (img.rgba.len() == (img.width * img.height * 4) as usize || img.is_jpeg());
             need(len_ok, "rgba of width*height*4 bytes")
         }
         AnnotKind::Other => Err(CoreError::Invalid("cannot create 'other'".into())),
@@ -454,13 +516,15 @@ fn validate(d: &AnnotData) -> Result<(), CoreError> {
 }
 
 /// Creates the PDFium annotation for `d` at the end of the page's annotation list.
-fn build(
-    doc: &PdfDocument,
+#[allow(clippy::too_many_arguments)]
+fn build<'p>(
+    doc: &PdfDocument<'p>,
     page: &mut PdfPage,
     d: &AnnotData,
     fonts: &Fonts,
     custom: Option<PdfFontToken>,
     custom_regular: Option<PdfFontToken>,
+    jpeg: Option<&PdfDocument<'p>>,
 ) -> Result<(), CoreError> {
     let color = parse_color(&d.color, d.opacity)?;
     let fill = d.fill.as_deref().map(|f| parse_color(f, d.opacity)).transpose()?;
@@ -604,16 +668,23 @@ fn build(
         AnnotKind::Image => {
             let r = d.rect.unwrap();
             let img = d.image.as_ref().unwrap();
-            let buf = image::RgbaImage::from_raw(img.width, img.height, img.rgba.clone())
-                .ok_or_else(|| CoreError::Invalid("bad image".into()))?;
-            let mut o = PdfPageImageObject::new(doc, &image::DynamicImage::ImageRgba8(buf))?;
+            // A JPEG arrives as a one-point page showing it (see `jpeg_pdf`); copied in as a
+            // form XObject, its DCT stream is kept byte for byte.
+            let mut o: PdfPageObject = match jpeg {
+                Some(src) => src.pages().get(0)?.objects().copy_into_x_object_form_object(doc)?,
+                None => {
+                    let buf = image::RgbaImage::from_raw(img.width, img.height, img.rgba.clone())
+                        .ok_or_else(|| CoreError::Invalid("bad image".into()))?;
+                    PdfPageImageObject::new(doc, &image::DynamicImage::ImageRgba8(buf))?.into()
+                }
+            };
             // Unit square → display rect, upright: origin at the display bottom-left corner.
             let (w0, h0) = turned_size(r, q);
             o.apply_matrix(frame.matrix(&*page, place(r, q, 0.0, h0), w0, h0)?)?;
             let mut a = page.annotations_mut().create_stamp_annotation()?;
             a.set_bounds(to_page_rect(&*page, r)?)?;
             finish!(a);
-            a.objects_mut().add_image_object(o)?;
+            a.objects_mut().add_object(o)?;
         }
         AnnotKind::Other => unreachable!("validated"),
     }
@@ -752,7 +823,11 @@ impl Document<'_> {
         };
         let mut p = load_page(&self.doc, page)?;
         let before = p.annotations().len();
-        let result = build(&self.doc, &mut p, data, &fonts, custom, custom_regular).and_then(|_| {
+        let jpeg = match &data.image {
+            Some(img) if img.is_jpeg() => Some(self.pdfium.load_pdf_from_byte_vec(jpeg_pdf(img)?, None)?),
+            _ => None,
+        };
+        let result = build(&self.doc, &mut p, data, &fonts, custom, custom_regular, jpeg.as_ref()).and_then(|_| {
             if let Some(c) = contents {
                 p.annotations_mut().get(before)?.set_contents(c)?;
             }
