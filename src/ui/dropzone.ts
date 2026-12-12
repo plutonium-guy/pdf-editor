@@ -18,7 +18,7 @@ export function createDropzone(onFiles: (files: File[]) => void): {
   el.innerHTML = `
     <div class="dropzone-card">
       <div class="dropzone-art">${icon('file', 40)}</div>
-      <h1>Edit PDFs privately</h1>
+      <h1>Free, private PDF editor</h1>
       <p class="muted">Drop a PDF here, or open one from your computer.<br/>Images become a new PDF. Files never leave this device.</p>
       <button class="btn primary large" type="button">${icon('open')}<span>Open file</span></button>
       <p class="engine-status muted small" role="status">Loading engine…</p>
@@ -29,6 +29,9 @@ export function createDropzone(onFiles: (files: File[]) => void): {
   input.multiple = true;
   input.hidden = true;
   el.append(input);
+  // The static description in index.html (for search engines) sits under the card.
+  const landing = document.getElementById('landing');
+  if (landing) el.append(landing);
   el.querySelector('button')!.addEventListener('click', () => input.click());
   input.addEventListener('change', () => {
     const files = [...(input.files ?? [])];

@@ -4,6 +4,8 @@ export function precacheList(files) {
     (f) =>
       !f.endsWith('.map') &&
       f !== 'sw.js' &&
+      // Only for link previews on social sites.
+      f !== 'og.png' &&
       // OCR (~4 MB) is fetched on first use and cached then, like fonts.
       !f.startsWith('ocr/') &&
       !f.split('/').some((part) => part.startsWith('.')) &&

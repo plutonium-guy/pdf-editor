@@ -4,14 +4,134 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#3d63ff" />
-    <meta name="description" content="Edit, sign, fill and redact PDFs privately in your browser. Files never leave your device." />
+    <title>Free PDF Editor Online – Private, No Upload, No Sign-up</title>
+    <meta name="description" content="Free online PDF editor that runs in your browser: edit text, sign, fill forms, compress, merge, split, redact and OCR PDFs. Files never leave your device." />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://plutonium-guy.github.io/pdf-editor/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PDF Editor" />
+    <meta property="og:title" content="Free PDF Editor Online – Private, No Upload, No Sign-up" />
+    <meta property="og:description" content="Edit, sign, fill, compress, merge and redact PDFs right in your browser. Nothing is uploaded: your files never leave your device." />
+    <meta property="og:url" content="https://plutonium-guy.github.io/pdf-editor/" />
+    <meta property="og:image" content="https://plutonium-guy.github.io/pdf-editor/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PDF Editor – edit PDFs privately in your browser" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Free PDF Editor Online – Private, No Upload, No Sign-up" />
+    <meta name="twitter:description" content="Edit, sign, fill, compress, merge and redact PDFs right in your browser. Your files never leave your device." />
+    <meta name="twitter:image" content="https://plutonium-guy.github.io/pdf-editor/og.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-    <title>PDF Editor</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "PDF Editor",
+            "url": "https://plutonium-guy.github.io/pdf-editor/",
+            "image": "https://plutonium-guy.github.io/pdf-editor/og.png",
+            "description": "Free, private PDF editor that runs entirely in your browser. Edit text, sign, fill forms, compress, merge, split, redact and OCR PDFs without uploading them.",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Any (web browser)",
+            "browserRequirements": "Requires a modern browser with WebAssembly",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "featureList": [
+              "Edit existing PDF text and images",
+              "Add text boxes, highlights, shapes, drawings and sticky notes",
+              "Sign PDFs with a drawn, typed or uploaded signature",
+              "Fill in and create PDF form fields",
+              "Redact text and areas permanently",
+              "Merge, split, reorder, rotate, insert and delete pages",
+              "Compress PDFs to reduce file size",
+              "Recognize text in scans (OCR)",
+              "Add watermarks, page numbers, headers, footers and Bates numbers",
+              "Convert images to PDF and export pages as images",
+              "Protect PDFs with a password or remove a password",
+              "Works offline as an installable app"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is this PDF editor really free?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Yes. Every feature is free, with no sign-up, no watermark on saved files and no limit on the number of documents." }
+              },
+              {
+                "@type": "Question",
+                "name": "Are my PDF files uploaded to a server?",
+                "acceptedAnswer": { "@type": "Answer", "text": "No. The editor runs entirely in your browser using WebAssembly. Your files are opened, edited and saved on your own device and are never sent anywhere." }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I edit the existing text in a PDF?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Yes. On the Annotate tab choose Edit text, click a line in the document and type. The editor keeps the original font where it can." }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I make a PDF smaller?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Open the PDF, choose Tools › Compress and pick Lossless, Balanced or Smallest. Balanced shrinks images to 150 dpi; Smallest to 96 dpi." }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it work offline?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Yes. After the first visit the editor works without an internet connection, and you can install it as an app." }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>
+    <!-- Crawlable description of the app. Shown under the drop zone until a document is open. -->
+    <section id="landing" class="landing" aria-labelledby="landing-title">
+      <h2 id="landing-title">A free PDF editor that keeps your files private</h2>
+      <p>
+        Edit PDF files online without uploading them. This PDF editor runs entirely in your web browser, so your
+        documents are opened, changed and saved on your own computer or phone. There is no sign-up and no watermark, files up to
+        200 MB are supported, and after the first visit it even works offline.
+      </p>
+      <h3>What you can do</h3>
+      <ul>
+        <li><strong>Edit PDF text</strong> – change existing words and lines, or add new text boxes in any font.</li>
+        <li><strong>Sign PDFs</strong> – draw, type or upload a signature and place it anywhere.</li>
+        <li><strong>Fill PDF forms</strong> – type into fields, tick boxes, and create new form fields.</li>
+        <li><strong>Annotate</strong> – highlight, underline, strike out, draw, add shapes, stamps, images and notes.</li>
+        <li><strong>Redact</strong> – black out text and areas so they are removed from the file for good.</li>
+        <li><strong>Organize pages</strong> – merge PDFs, split, reorder, rotate, insert, extract and delete pages.</li>
+        <li><strong>Compress PDF</strong> – shrink large files losslessly or by resampling images.</li>
+        <li><strong>OCR</strong> – recognize text in scanned PDFs so it can be searched and copied.</li>
+        <li><strong>Watermark, page numbers, headers and footers</strong>, Bates numbering and bookmarks.</li>
+        <li><strong>Convert</strong> – turn JPG and PNG images into a PDF, or export pages as images or text.</li>
+        <li><strong>Protect</strong> – add a password to a PDF or remove one you know.</li>
+      </ul>
+      <h3>How to edit a PDF</h3>
+      <ol>
+        <li>Drop a PDF onto this page or choose <em>Open file</em>.</li>
+        <li>Pick a tool from the tabs: Annotate (including Edit text), Sign, Forms, Pages or Redact.</li>
+        <li>Choose <em>Save</em> to download the edited PDF.</li>
+      </ol>
+      <h3>Frequently asked questions</h3>
+      <dl>
+        <dt>Is this PDF editor really free?</dt>
+        <dd>Yes. Every feature is free, with no sign-up, no watermark on saved files and no limit on the number of documents.</dd>
+        <dt>Are my PDF files uploaded to a server?</dt>
+        <dd>No. The editor runs in your browser using WebAssembly. Your files never leave your device.</dd>
+        <dt>Can I edit the existing text in a PDF?</dt>
+        <dd>Yes. On the Annotate tab choose Edit text, click a line in the document and type. The original font is kept where possible.</dd>
+        <dt>How do I make a PDF smaller?</dt>
+        <dd>Open the PDF, choose Tools › Compress and pick Lossless, Balanced or Smallest.</dd>
+        <dt>Does it work offline?</dt>
+        <dd>Yes. After the first visit it works without an internet connection, and you can install it as an app.</dd>
+      </dl>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

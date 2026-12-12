@@ -155,8 +155,23 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Drop zone ---------- */
 .dropzone {
-  position: absolute; inset: 0; display: grid; place-items: center; padding: 24px;
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; padding: 24px;
+  overflow-y: auto;
 }
+.dropzone-card { margin: auto 0; flex-shrink: 0; }
+.landing {
+  width: min(680px, 100%); margin: 40px auto 8px; flex-shrink: 0;
+  color: var(--fg-2); font-size: 14px; line-height: 1.6;
+}
+.landing h2 { font-size: 18px; color: var(--fg); margin: 0 0 8px; }
+.landing h3 { font-size: 15px; color: var(--fg); margin: 22px 0 6px; }
+.landing p, .landing ul, .landing ol, .landing dl { margin: 0; }
+.landing ul, .landing ol { padding-left: 20px; }
+.landing strong, .landing dt { color: var(--fg); font-weight: 600; }
+.landing dt { margin-top: 10px; }
+.landing dd { margin: 2px 0 0; }
+/* Before the app mounts (or without JavaScript) keep it readable but out of the way. */
+body > .landing { padding: 0 24px; }
 .app[data-state='open'] .dropzone { display: none; }
 .dropzone-card {
   width: min(480px, 100%); text-align: center; padding: 44px 32px;
