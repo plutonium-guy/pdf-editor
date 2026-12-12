@@ -42,6 +42,11 @@ export class AnnotStore {
     return items;
   }
 
+  /** The page's annotations if already listed (no engine call). */
+  cached(page: number): AnnotInfo[] | undefined {
+    return this.pages.get(page);
+  }
+
   find(id: string): AnnotInfo | undefined {
     for (const items of this.pages.values()) {
       const a = items.find((x) => x.id === id);

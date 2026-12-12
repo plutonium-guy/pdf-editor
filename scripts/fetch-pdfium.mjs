@@ -31,10 +31,14 @@ for (const [kind, a] of Object.entries(pin.assets)) {
 // pdfium-render, vendored with the raw page/form handles made public so pdf-core can drive
 // PDFium's own form-fill API (FORM_*): pdfium-render's field setters can't select a radio
 // button in a group or set a dropdown/list value. Cargo uses it via [patch.crates-io].
+// Also: copying a page into a form XObject takes the destination document by shared
+// reference with its own lifetime (it only reads its handle), so pdf-core can embed a JPEG
+// page into an annotation of another document.
 {
   const r = pin.pdfiumRender;
   const dest = join(root, r.dest);
-  const stamp = `${r.version} ${r.sha256}`;
+  // Bump the patch revision whenever the patches below change, so vendored copies refresh.
+  const stamp = `${r.version} ${r.sha256} patches-3`;
   if (existsSync(join(dest, '.ok')) && readFileSync(join(dest, '.ok'), 'utf8') === stamp) {
     console.log('pdfium-render: already present');
   } else {
@@ -58,6 +62,11 @@ for (const [kind, a] of Object.entries(pin.assets)) {
     patch('src/pdf/document/form.rs', 'pub(crate) fn handle(&self) -> FPDF_FORMHANDLE', 'pub fn handle(&self) -> FPDF_FORMHANDLE');
     patch('src/pdf/document/page.rs', 'pub(crate) fn page_handle(&self) -> FPDF_PAGE', 'pub fn page_handle(&self) -> FPDF_PAGE');
     patch('src/pdf/document.rs', 'pub(crate) fn handle(&self) -> FPDF_DOCUMENT', 'pub fn handle(&self) -> FPDF_DOCUMENT');
+    patch(
+      'src/pdf/document/page/objects.rs',
+      "pub fn copy_into_x_object_form_object(\n        &self,\n        destination: &mut PdfDocument<'a>,\n    ) -> Result<PdfPageObject<'a>, PdfiumError> {",
+      "pub fn copy_into_x_object_form_object<'b>(\n        &self,\n        destination: &PdfDocument<'b>,\n    ) -> Result<PdfPageObject<'b>, PdfiumError> {",
+    );
     const lib = join(dest, 'src/lib.rs');
     writeFileSync(lib, '#![allow(warnings)]\n' + readFileSync(lib, 'utf8'));
     writeFileSync(join(dest, '.ok'), stamp);

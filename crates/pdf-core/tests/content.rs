@@ -284,3 +284,16 @@ fn reflow_can_be_accepted_and_reports_how_many_lines_move() {
     d.text_edit(0, o.index, &TextEdit { text: "Plain edited line".into(), allow_reflow: true, ..Default::default() }).unwrap();
     assert!(d.page_text(0).unwrap().contains("Plain edited line"));
 }
+
+#[test]
+fn re_editing_text_set_in_a_bundled_font_grows_its_subset() {
+    let mut d = open("three-pages.pdf");
+    lato(&mut d, "regular");
+    let o = find(&d, 0, "Page 1 alpha");
+    d.text_edit(0, o.index, &TextEdit { text: "Hello".into(), font_family: Some("Lato".into()), ..Default::default() }).unwrap();
+    let o = find(&d, 0, "Hello");
+    d.text_edit(0, o.index, &edit("Hello ł Ω")).unwrap();
+    let o = find(&d, 0, "Hello");
+    assert!(o.text.replace('\u{a0}', " ").contains("Hello ł Ω") && o.font.contains("Lato"), "{o:?}");
+}
+

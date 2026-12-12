@@ -26,6 +26,7 @@ import { AnnotationLayer } from './ui/annotate/layer';
 import { AnnotateTools } from './ui/annotate/tools';
 import { PropertiesPanel } from './ui/annotate/properties';
 import { Selection, SelectionLayer } from './ui/annotate/selection';
+import { HoverLayer } from './ui/annotate/hover';
 import { SignTools } from './ui/sign/tools';
 import { App } from './ui/app';
 import { initTheme } from './ui/theme';
@@ -82,6 +83,7 @@ const layer = new AnnotationLayer(viewer, () => store, annotTools, () => app.eng
 const selection = new Selection();
 new SignTools(app.ribbon, viewer, () => store, annotTools, selection);
 const selectionLayer = new SelectionLayer(viewer, () => store, annotTools, selection, editing);
+const hoverLayer = new HoverLayer(viewer, () => store, annotTools, selection, editing);
 const properties = new PropertiesPanel(app.rightPanel, () => store, selection, () => app.doc?.info.pageCount ?? 0, (id, page) => {
   if (!editing()) app.ribbon.select('annotate');
   annotTools.setTool('select');
@@ -100,6 +102,7 @@ annotTools.onChange((t) => {
 });
 app.ribbon.onChange(() => {
   layer.syncCursor();
+  hoverLayer.hide();
   if (!editing()) selection.select(null);
 });
 // Forms: one store per open document; controls only while the Forms tab is active.

@@ -41,6 +41,50 @@ function readOrientation(b: Uint8Array): number {
   return 1;
 }
 
+/**
+ * The JPEG without its metadata: EXIF/XMP (APP1, GPS position, camera serial…), other
+ * application segments and comments. JFIF (APP0), the ICC profile (APP2) and Adobe colour
+ * info (APP14) stay, as does everything from the image data on. Input that isn't a
+ * well-formed JPEG header is returned unchanged.
+ */
+export function stripJpegMetadata(b: Uint8Array): Uint8Array {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return b;
+  const keep: Uint8Array[] = [b.subarray(0, 2)];
+  let i = 2;
+  for (;;) {
+    if (i + 4 > b.length || b[i] !== 0xff) return b;
+    const m = b[i + 1];
+    if (m === 0xda) break; // start of scan: the rest is image data
+    const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
+    if (end > b.length) return b;
+    const app = m >= 0xe0 && m <= 0xef;
+    if (!((app && m !== 0xe0 && m !== 0xe2 && m !== 0xee) || m === 0xfe)) keep.push(b.subarray(i, end));
+    i = end;
+  }
+  keep.push(b.subarray(i));
+  const out = new Uint8Array(keep.reduce((n, k) => n + k.length, 0));
+  let o = 0;
+  for (const k of keep) {
+    out.set(k, o);
+    o += k.length;
+  }
+  return out;
+}
+
+/** Colour components in a JPEG's frame header (0 when there is none or it is unreadable). */
+export function jpegComponents(b: Uint8Array): number {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return 0;
+  for (let i = 2; i + 9 < b.length; ) {
+    if (b[i] !== 0xff) return 0;
+    const m = b[i + 1];
+    if (m === 0xd9 || m === 0xda) return 0;
+    // SOF0–SOF15, except DHT (C4), JPG (C8) and DAC (CC).
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return b[i + 9];
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return 0;
+}
+
 /** Bytes pdf-lib can embed, upright, with pixel dimensions. */
 export async function prepareImage(file: File): Promise<ImageInput> {
   const bytes = new Uint8Array(await file.arrayBuffer());

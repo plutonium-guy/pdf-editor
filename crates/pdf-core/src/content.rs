@@ -212,12 +212,15 @@ impl Document<'_> {
         let layout: Vec<(u32, Rect)> = objects.iter().filter(|o| o.index != index && !o.text.is_empty()).map(|o| (o.index, o.rect)).collect();
         let style_change = e.bold.is_some_and(|b| b != current.bold) || e.italic.is_some_and(|i| i != current.italic);
         let family = e.font_family.clone().or_else(|| style_change.then(|| current.closest.clone()));
-        let token = match &family {
-            Some(f) => {
+        // Text already set in one of our font subsets keeps that font, grown as needed.
+        let own = if family.is_none() { self.fonts.key_for(&current.font).map(str::to_string) } else { None };
+        let token = match (&family, own) {
+            (None, Some(key)) => Some(self.font_token(&key, &e.text).ok_or_else(|| CoreError::Invalid(format!("font {key} is not loaded")))?),
+            (Some(f), _) => {
                 let key = style_key(f, e.bold.unwrap_or(current.bold), e.italic.unwrap_or(current.italic));
-                Some(self.font_token(&key).ok_or_else(|| CoreError::Invalid(format!("font {key} is not loaded")))?)
+                Some(self.font_token(&key, &e.text).ok_or_else(|| CoreError::Invalid(format!("font {key} is not loaded")))?)
             }
-            None => None,
+            (None, None) => None,
         };
         let color = e.color.as_deref().map(parse_hex).transpose()?;
 

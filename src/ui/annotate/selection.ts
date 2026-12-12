@@ -3,6 +3,7 @@ import type { AnnotStore } from '../../edit/annotations';
 import type { AnnotInfo, Point, Rect } from '../../engine/protocol';
 import type { Viewer } from '../viewer';
 import { isTyping, type AnnotateTools } from './tools';
+import { binButton, topmostAt } from './hover';
 
 const HIT_SLOP = 3;
 const MIN_SIZE = 6;
@@ -56,6 +57,12 @@ export class SelectionLayer {
     el.addEventListener('pointerdown', (e) => void this.down(e));
     el.addEventListener('pointermove', (e) => this.move(e));
     el.addEventListener('pointerup', (e) => void this.up(e));
+    // A cancelled press (the browser took it for scrolling) leaves nothing behind.
+    el.addEventListener('pointercancel', () => {
+      if (!this.gesture) return;
+      this.gesture = null;
+      this.draw();
+    });
     // Capture phase: runs before the viewer's own arrow-key paging.
     window.addEventListener('keydown', (e) => this.key(e), true);
     selection.onChange(() => this.draw());
@@ -85,6 +92,10 @@ export class SelectionLayer {
         box.append(d);
       }
     }
+    box.append(binButton(a, () => {
+      this.selection.select(null);
+      void this.store()?.remove(a.id);
+    }));
     this.place(box, a.rect);
     this.viewer.overlay(a.page).append(box);
     this.box = box;
@@ -98,7 +109,8 @@ export class SelectionLayer {
   }
 
   private async hit(page: number, p: Point): Promise<AnnotInfo | undefined> {
-    const items = (await this.store()?.list(page)) ?? [];
+    // From the cache when possible, so the gesture starts before the pointer can be released.
+    const items = this.store()?.cached(page) ?? (await this.store()?.list(page)) ?? [];
     const inside = (r: Rect) =>
       p[0] >= r[0] - HIT_SLOP && p[0] <= r[0] + r[2] + HIT_SLOP && p[1] >= r[1] - HIT_SLOP && p[1] <= r[1] + r[3] + HIT_SLOP;
     return [...items].reverse().find((a) => inside(a.rect));
@@ -116,8 +128,9 @@ export class SelectionLayer {
     const p = this.viewer.clientToPage(page, e.clientX, e.clientY);
     const handle = (target.closest('.handle') as HTMLElement | null)?.dataset.handle as Handle | undefined;
     let a: AnnotInfo | undefined;
+    const cached = this.store()?.cached(page);
     if (handle && this.selection.selected) a = this.store()?.find(this.selection.selected);
-    else a = await this.hit(page, p);
+    else a = cached ? topmostAt(cached, p) : await this.hit(page, p);
     if (!a) {
       this.selection.select(null);
       return;
@@ -130,6 +143,11 @@ export class SelectionLayer {
   private move(e: PointerEvent): void {
     const g = this.gesture;
     if (!g || !this.box) return;
+    if (e.buttons === 0) {
+      // The release was missed (it came before the press was handled): drop the gesture.
+      this.gesture = null;
+      return this.draw();
+    }
     const p = this.viewer.clientToPage(g.page, e.clientX, e.clientY);
     g.next = dragRect(g.rect, g.handle, p[0] - g.start[0], p[1] - g.start[1]);
     this.place(this.box, g.next);
