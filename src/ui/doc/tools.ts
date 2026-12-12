@@ -267,21 +267,27 @@ export class DocTools {
       transform: async (bytes) => {
         let input = bytes;
         let images = 0;
+        let imageNote = '';
         if (level && !doc.info.encrypted && this.objects) {
-          const lib = await this.objects.load();
-          const r = await compressImages(lib, bytes, level, (done, total) => {
-            if (total > 1 && done < total) showToast(`Compressing images… ${done + 1} of ${total}`);
-          });
-          input = r.bytes;
-          images = r.changed;
+          try {
+            const lib = await this.objects.load();
+            const r = await compressImages(lib, bytes, level, (done, total) => {
+              if (total > 1 && done < total) showToast(`Compressing images… ${done + 1} of ${total}`);
+            });
+            input = r.bytes;
+            images = r.changed;
+          } catch {
+            // A file pdf-lib can't read (or a failed load) still gets the lossless pass.
+            imageNote = ' Images couldn’t be recompressed in this file.';
+          }
         }
         // With the open password qpdf keeps the file's encryption as it is.
         const out = await run([...(pw ? [`--password=${pw}`] : []), ...compressArgs()], input);
         if (out.length >= bytes.length) {
-          showToast(`Already compact (${size(bytes.length)}).`);
+          showToast(`Already compact (${size(bytes.length)}).${imageNote}`);
           return bytes;
         }
-        const note = images ? ` ${images} image${images > 1 ? 's' : ''} recompressed.` : '';
+        const note = (images ? ` ${images} image${images > 1 ? 's' : ''} recompressed.` : '') + imageNote;
         showToast(`Compressed: ${size(bytes.length)} → ${size(out.length)} (−${Math.round((1 - out.length / bytes.length) * 100)}%).${note}`);
         return out;
       },

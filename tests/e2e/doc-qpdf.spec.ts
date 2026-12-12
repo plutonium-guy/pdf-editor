@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { openFixture } from './helpers';
+import { countPixels, openFixture } from './helpers';
 
 async function tool(page: Page, name: string) {
   await page.getByRole('button', { name: 'Document tools' }).click();
@@ -59,6 +59,59 @@ test('compress images shrinks an inserted photo well below a normal save', async
   // Still a valid PDF that shows the picture.
   await page.setInputFiles('input[type=file]', { name: 'small.pdf', mimeType: 'application/pdf', buffer: small.bytes });
   await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true', { timeout: 15_000 });
+});
+
+/** A one-image PDF: photo.jpg (red left half, blue right) carrying EXIF orientation 6,
+ * drawn over a 72×45 pt page. PDF readers ignore EXIF; so must Compress. */
+function exifJpegPdf(): Buffer {
+  const photo = readFileSync('tests/fixtures/photo.jpg');
+  const tiff = Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
+  const jpeg = Buffer.concat([photo.subarray(0, 2), app1, photo.subarray(2)]);
+  const content = Buffer.from('q 72 0 0 45 0 0 cm /Im0 Do Q');
+  const parts: Buffer[] = [Buffer.from('%PDF-1.4\n')];
+  const offs: number[] = [];
+  const len = () => parts.reduce((n, p) => n + p.length, 0);
+  const obj = (head: string, stream?: Buffer) => {
+    offs.push(len());
+    parts.push(Buffer.from(head));
+    if (stream) parts.push(Buffer.from('stream\n'), stream, Buffer.from('\nendstream'));
+    parts.push(Buffer.from('\nendobj\n'));
+  };
+  obj('1 0 obj <</Type/Catalog/Pages 2 0 R>>');
+  obj('2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>>');
+  obj('3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 72 45]/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>');
+  obj(`4 0 obj <</Type/XObject/Subtype/Image/Width 160/Height 100/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpeg.length}>>`, jpeg);
+  obj(`5 0 obj <</Length ${content.length}>>`, content);
+  const x = len();
+  parts.push(Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer <</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`));
+  return Buffer.concat(parts);
+}
+
+test('compress ignores EXIF orientation inside a page JPEG, like PDF readers do', async ({ page }) => {
+  await page.goto('/');
+  await page.setInputFiles('input[type=file]', { name: 'exif.pdf', mimeType: 'application/pdf', buffer: exifJpegPdf() });
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true', { timeout: 15_000 });
+  const small = await download(page, () => compress(page, 'Smallest'));
+  await expect(page.getByTestId('toast')).toContainText('1 image recompressed');
+  await page.setInputFiles('input[type=file]', { name: 'small.pdf', mimeType: 'application/pdf', buffer: small.bytes });
+  await expect(page.getByTestId('doc-title')).toHaveText('small.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true', { timeout: 15_000 });
+  // Still red on the left, blue on the right (not turned a quarter).
+  await expect.poll(() => countPixels(page, 0, [4, 4, 28, 37], 'red', 72)).toBeGreaterThan(50);
+  expect(await countPixels(page, 0, [40, 4, 28, 37], 'blue', 72)).toBeGreaterThan(50);
+  // Turned, the bottom of the left half would be blue.
+  expect(await countPixels(page, 0, [4, 25, 28, 16], 'blue', 72)).toBe(0);
+  expect(await countPixels(page, 0, [40, 4, 28, 16], 'red', 72)).toBe(0);
+});
+
+test('if the image step fails, Compress still saves the lossless result', async ({ page }) => {
+  await openFixture(page, 'big.pdf');
+  await page.route(/pdf-lib/, (r) => r.abort());
+  const { bytes } = await download(page, () => compress(page, 'Balanced'));
+  expect(bytes.subarray(0, 4).toString('latin1')).toBe('%PDF');
+  await expect(page.getByTestId('toast')).toContainText(/images couldn’t be recompressed/i);
 });
 
 test('compress downloads a smaller (or same) file and reports sizes', async ({ page }) => {

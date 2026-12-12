@@ -7,6 +7,7 @@
  */
 import type { PDFDocument, PDFDict, PDFRef, PDFRawStream } from 'pdf-lib';
 import type { PdfLib } from './objects';
+import { stripJpegMetadata } from './image-files';
 
 export interface ImageCompression {
   dpi: number;
@@ -133,7 +134,9 @@ async function decode(lib: PdfLib, stream: PDFRawStream, n: number, w: number, h
   const one = filter instanceof PDFArray ? (filter.size() === 1 ? filter.lookup(0) : null) : filter;
   if (one === PDFName.of('DCTDecode')) {
     if (n !== 3 && n !== 1) return null;
-    return createImageBitmap(new Blob([stream.contents as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }));
+    // PDF readers ignore a JPEG's EXIF orientation and own colour profile; so must we.
+    const jpeg = stripJpegMetadata(stream.contents) as Uint8Array<ArrayBuffer>;
+    return createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }), { colorSpaceConversion: 'none' });
   }
   if (one !== PDFName.of('FlateDecode')) return null;
   let parms = stream.dict.lookup(PDFName.of('DecodeParms'));
@@ -157,7 +160,7 @@ async function decode(lib: PdfLib, stream: PDFRawStream, n: number, w: number, h
     else rgba[o] = rgba[o + 1] = rgba[o + 2] = data[j];
     rgba[o + 3] = 255;
   }
-  return createImageBitmap(new ImageData(rgba, w, h));
+  return createImageBitmap(new ImageData(rgba, w, h), { colorSpaceConversion: 'none' });
 }
 
 async function toJpeg(bmp: ImageBitmap, w: number, h: number, quality: number): Promise<Uint8Array> {
@@ -203,7 +206,7 @@ export async function compressImages(
     let bmp: ImageBitmap | null = null;
     try {
       bmp = await decode(lib, stream, comp.n, w, h);
-      if (!bmp) continue;
+      if (!bmp || bmp.width !== w || bmp.height !== h) continue;
       const [nw, nh] = [Math.max(1, Math.round(w * k2)), Math.max(1, Math.round(h * k2))];
       const jpeg = await toJpeg(bmp, nw, nh, level.quality);
       if (jpeg.length > stream.contents.length * WORTH_IT) continue;
