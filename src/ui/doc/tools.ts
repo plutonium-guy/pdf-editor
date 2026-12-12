@@ -11,6 +11,7 @@ import { formDialog } from '../pages/page-tools';
 import { exportImages, exportText } from './export';
 import { zipStore } from '../pages/zip';
 import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
+import { compressImages, LEVELS } from '../../edit/compress-images';
 import type { FontLibrary } from '../../edit/fonts';
 import { openStampDialog, type StampMode } from './stamp-dialog';
 import type { ObjectEdits, PdfLib } from '../../edit/objects';
@@ -243,19 +244,45 @@ export class DocTools {
     return { done: () => set({ encrypted, password }), undone: () => set(before) };
   }
 
-  /** Saves a compressed copy (never bigger than the normal save). */
+  /** Saves a compressed copy (never bigger than the normal save). Lossy levels also
+   * re-encode images as JPEG (unprotected documents only). */
   private async compress(): Promise<void> {
+    const doc = this.app.doc;
+    if (!doc) return;
+    const v = await formDialog(
+      'Compress',
+      `<div class="field-checks" style="flex-direction:column">
+         <label><input type="radio" name="level" value="lossless"> Lossless — same quality, smaller file structure</label>
+         <label><input type="radio" name="level" value="balanced" checked> Balanced — images at 150 dpi, good quality</label>
+         <label><input type="radio" name="level" value="small"> Smallest — images at 96 dpi, lower quality</label>
+       </div>
+       ${doc.info.encrypted ? '<p class="muted small">This PDF is password-protected, so its images can’t be recompressed; the lossless pass still runs.</p>' : ''}`,
+      'Compress',
+    );
+    if (!v) return;
+    const level = v.level === 'balanced' || v.level === 'small' ? LEVELS[v.level] : null;
     const run = await qpdf();
-    const pw = this.app.doc?.password;
+    const pw = doc.password;
     await saveDocument(this.app, {
       transform: async (bytes) => {
+        let input = bytes;
+        let images = 0;
+        if (level && !doc.info.encrypted && this.objects) {
+          const lib = await this.objects.load();
+          const r = await compressImages(lib, bytes, level, (done, total) => {
+            if (total > 1 && done < total) showToast(`Compressing images… ${done + 1} of ${total}`);
+          });
+          input = r.bytes;
+          images = r.changed;
+        }
         // With the open password qpdf keeps the file's encryption as it is.
-        const out = await run([...(pw ? [`--password=${pw}`] : []), ...compressArgs()], bytes);
+        const out = await run([...(pw ? [`--password=${pw}`] : []), ...compressArgs()], input);
         if (out.length >= bytes.length) {
           showToast(`Already compact (${size(bytes.length)}).`);
           return bytes;
         }
-        showToast(`Compressed: ${size(bytes.length)} → ${size(out.length)} (−${Math.round((1 - out.length / bytes.length) * 100)}%).`);
+        const note = images ? ` ${images} image${images > 1 ? 's' : ''} recompressed.` : '';
+        showToast(`Compressed: ${size(bytes.length)} → ${size(out.length)} (−${Math.round((1 - out.length / bytes.length) * 100)}%).${note}`);
         return out;
       },
     });
