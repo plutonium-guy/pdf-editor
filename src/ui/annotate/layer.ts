@@ -1,6 +1,7 @@
 /** Pointer handling for the drawing tools: live SVG previews in the page overlay, then commit. */
 import { DEFAULT_FAMILY } from '../../edit/fonts';
 import { NON_DRAWING, stampText } from './tools';
+import { topmostAt } from './hover';
 import type { AnnotStore } from '../../edit/annotations';
 import type { Engine } from '../../engine/client';
 import type { AnnotData, Point, Rect } from '../../engine/protocol';
@@ -115,7 +116,13 @@ export class AnnotationLayer {
     e.preventDefault();
     const p = this.point(page, e);
     if (tool === 'note' || tool === 'stamp') return void this.place(page, tool, p);
-    if (tool === 'text') return this.openEditor(page, p);
+    if (tool === 'text') {
+      // Pressing an existing edit picks it up (Select handles the press next) instead of
+      // starting a new text box on top of it.
+      const items = this.store()?.cached(page);
+      if (items && topmostAt(items, p)) return this.tools.setTool('select');
+      return this.openEditor(page, p);
+    }
     const [w, h] = this.viewer.pageSize(page);
     const svg = svgEl('svg', { class: 'annot-preview', viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none' });
     this.viewer.overlay(page).append(svg);

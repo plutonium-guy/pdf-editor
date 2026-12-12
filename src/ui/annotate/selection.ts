@@ -3,6 +3,7 @@ import type { AnnotStore } from '../../edit/annotations';
 import type { AnnotInfo, Point, Rect } from '../../engine/protocol';
 import type { Viewer } from '../viewer';
 import { isTyping, type AnnotateTools } from './tools';
+import { binButton } from './hover';
 
 const HIT_SLOP = 3;
 const MIN_SIZE = 6;
@@ -85,6 +86,10 @@ export class SelectionLayer {
         box.append(d);
       }
     }
+    box.append(binButton(a, () => {
+      this.selection.select(null);
+      void this.store()?.remove(a.id);
+    }));
     this.place(box, a.rect);
     this.viewer.overlay(a.page).append(box);
     this.box = box;
