@@ -122,3 +122,36 @@ test('bounded bitmaps', async ({ page }) => {
   }
   expect(await page.locator('.page-slot canvas[data-rendered=true]').count()).toBeLessThanOrEqual(6);
 });
+
+test('pages render while a long scroll is still going, not only after it stops', async ({ page }) => {
+  await open(page, 'big.pdf');
+  const rendersDuringScroll = await page.evaluate(async () => {
+    const v = document.querySelector('.viewer')!;
+    let renders = 0;
+    const mo = new MutationObserver((ms) => {
+      for (const m of ms) if ((m.target as HTMLElement).dataset.rendered === 'true') renders++;
+    });
+    mo.observe(v, { subtree: true, attributes: true, attributeFilter: ['data-rendered'] });
+    // A steady fling: 400 px every 40 ms for 1.6 s.
+    for (let i = 0; i < 40; i++) {
+      v.scrollTop += 400;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    mo.disconnect();
+    return renders;
+  });
+  expect(rendersDuringScroll).toBeGreaterThan(3);
+});
+
+test('after scrolling down, the next two pages below the view are ready', async ({ page }) => {
+  await open(page, 'big.pdf');
+  await page.locator('.viewer').evaluate((v) => (v.scrollTop = 20 * (v.querySelector('.page-slot') as HTMLElement).offsetHeight));
+  await page.waitForTimeout(150);
+  await page.locator('.viewer').evaluate((v) => (v.scrollTop += 300));
+  const last = await page.locator('.viewer').evaluate((v) => {
+    const bottom = v.scrollTop + v.clientHeight;
+    const slots = [...v.querySelectorAll<HTMLElement>('.page-slot')];
+    return slots.filter((s) => s.offsetTop < bottom).length - 1;
+  });
+  await expect(page.getByTestId(`page-${last + 2}`)).toHaveAttribute('data-rendered', 'true');
+});

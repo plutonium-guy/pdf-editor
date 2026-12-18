@@ -20,6 +20,13 @@ export const LEVELS: Record<'balanced' | 'small', ImageCompression> = {
   small: { dpi: 96, quality: 0.6 },
 };
 
+/** Largest image decoded (pixels): 40 MP is 160 MB of RGBA, about what a phone tab can spare. */
+const MAX_DECODE_PIXELS = 40_000_000;
+
+export function fitsInMemory(w: number, h: number): boolean {
+  return w * h <= MAX_DECODE_PIXELS;
+}
+
 /** Keep a re-encoded image only below this share of its current size. */
 const WORTH_IT = 0.8;
 
@@ -195,7 +202,7 @@ export async function compressImages(
       return v instanceof PDFNumber ? v.asNumber() : 0;
     };
     const [w, h] = [num('Width'), num('Height')];
-    if (!w || !h || num('BitsPerComponent') !== 8) continue;
+    if (!w || !h || num('BitsPerComponent') !== 8 || !fitsInMemory(w, h)) continue;
     if (d.lookup(PDFName.of('ImageMask')) === PDFBool.True || d.has(PDFName.of('Mask')) || d.has(PDFName.of('Decode'))) continue;
     const comp = components(lib, d);
     if (!comp) continue;

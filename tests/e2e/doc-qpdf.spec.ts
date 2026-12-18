@@ -53,8 +53,12 @@ test('compress images shrinks an inserted photo well below a normal save', async
   await chooser.setFiles(png);
   await expect(page.locator('.annot-selection')).toBeVisible();
   const plain = await download(page, () => page.getByRole('button', { name: 'Save' }).click());
+  // Image work runs off the main thread so big scans can't freeze the page.
+  const workers: string[] = [];
+  page.on('worker', (w) => workers.push(w.url()));
   const small = await download(page, () => compress(page, 'Balanced'));
   expect(small.bytes.length).toBeLessThan(plain.bytes.length * 0.5);
+  expect(workers.some((u) => /compress/.test(u))).toBe(true);
   await expect(page.getByTestId('toast')).toContainText('→');
   // Still a valid PDF that shows the picture.
   await page.setInputFiles('input[type=file]', { name: 'small.pdf', mimeType: 'application/pdf', buffer: small.bytes });

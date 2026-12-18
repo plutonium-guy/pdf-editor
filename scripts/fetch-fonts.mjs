@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { subsetFont, KEEP, VERSION } from './subset-font.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'public/fonts');
@@ -64,7 +65,9 @@ function pin(name, buf) {
 }
 
 const stamp = join(out, '.ok');
-const want = sha(Buffer.from(JSON.stringify(FAMILIES) + JSON.stringify(lock)));
+// The stamp also covers the trimming, so changing KEEP re-runs it.
+const stampOf = () => sha(Buffer.from(JSON.stringify(FAMILIES) + JSON.stringify(lock) + JSON.stringify(KEEP) + VERSION));
+const want = stampOf();
 if (!relock && existsSync(stamp) && readFileSync(stamp, 'utf8') === want) {
   console.log('fonts: already present');
   process.exit(0);
@@ -90,7 +93,8 @@ for (const [family, category, styles, licence] of FAMILIES) {
     const file = `${slug(family)}-${style}.ttf`;
     const buf = src[0] === LIB ? readFileSync(join(tmp, src[1])) : await get(src[0]);
     if (src[0] !== LIB) pin(file, buf);
-    writeFileSync(join(out, file), buf);
+    // Pinned as downloaded; shipped trimmed (scripts/subset-font.mjs).
+    writeFileSync(join(out, file), subsetFont(new Uint8Array(buf)));
     files[style] = file;
   }
   if (licence) writeFileSync(join(out, 'LICENSES', `${slug(family)}.txt`), await get(licence));
@@ -100,4 +104,4 @@ for (const [family, category, styles, licence] of FAMILIES) {
 rmSync(tmp, { recursive: true, force: true });
 writeFileSync(join(out, 'fonts.json'), JSON.stringify(manifest, null, 2));
 writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
-writeFileSync(stamp, sha(Buffer.from(JSON.stringify(FAMILIES) + JSON.stringify(lock))));
+writeFileSync(stamp, stampOf());

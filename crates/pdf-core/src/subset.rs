@@ -252,13 +252,18 @@ pub(crate) fn subset_ttf(ttf: &[u8], chars: &BTreeSet<char>) -> Option<Vec<u8>> 
     if let Some(d) = t(b"OS/2") {
         tables.push((Tag::from_bytes(b"OS/2"), d.to_vec()));
     }
-    tables.push((Tag::from_bytes(b"name"), name_table(&face, chars)));
+    tables.push((Tag::from_bytes(b"name"), name_table(&face, ttf, chars)));
     Some(write_font(tables))
 }
 
 /// The six capital letters tagging a subset ("ABCDEF+Name"), derived from what it covers.
-fn subset_tag(chars: &BTreeSet<char>) -> String {
+/// Six capitals derived from the font program and the characters: the same text in a
+/// different build of a font (glyphs renumbered) must not share a tag.
+fn subset_tag(ttf: &[u8], chars: &BTreeSet<char>) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in ttf {
+        h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
     for c in chars {
         h = (h ^ *c as u64).wrapping_mul(0x0100_0000_01b3);
     }
@@ -268,14 +273,14 @@ fn subset_tag(chars: &BTreeSet<char>) -> String {
 /// A name table with the font's copyright, names and licence, the PostScript name tagged as
 /// a subset. PDFium uses that name as the BaseFont, and names a page's font resources by
 /// BaseFont: two subsets of one font on a page must not share it.
-fn name_table(face: &Face, chars: &BTreeSet<char>) -> Vec<u8> {
+fn name_table(face: &Face, ttf: &[u8], chars: &BTreeSet<char>) -> Vec<u8> {
     let get = |id: u16| {
         face.names().into_iter().filter(|n| n.name_id == id).find_map(|n| if n.is_unicode() { n.to_string() } else { None })
     };
     let mut records: Vec<(u16, String)> = Vec::new();
     for id in [0u16, 1, 2, 3, 4, 5, 6, 13, 14] {
         if let Some(v) = get(id) {
-            let v = if id == 6 { format!("{}+{v}", subset_tag(chars)) } else { v };
+            let v = if id == 6 { format!("{}+{v}", subset_tag(ttf, chars)) } else { v };
             records.push((id, v));
         }
     }
@@ -336,5 +341,19 @@ mod tests {
             let g = f.glyph_index(c).unwrap();
             assert_eq!(f.glyph_bounding_box(g), src.glyph_bounding_box(g), "{c}");
         }
+    }
+
+    #[test]
+    fn subset_tag_differs_between_font_programs_with_the_same_characters() {
+        // Builds renumber glyphs, so the tag must follow the font bytes, not just the
+        // characters, or PDFium would merge two different subsets on one page.
+        let chars: BTreeSet<char> = "Hello".chars().collect();
+        let tag = |file: &str| {
+            let sub = subset_ttf(&font(file), &chars).unwrap();
+            let f = Face::parse(&sub, 0).unwrap();
+            let ps = f.names().into_iter().find(|n| n.name_id == 6).and_then(|n| n.to_string()).unwrap();
+            ps.split('+').next().unwrap().to_string()
+        };
+        assert_ne!(tag("LiberationSans-regular.ttf"), tag("Lato-regular.ttf"));
     }
 }

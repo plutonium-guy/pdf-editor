@@ -90,7 +90,7 @@ export class PageTools {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tool with-label';
-    b.innerHTML = '<span>Page tools ▾</span>';
+    b.innerHTML = '<span class="tool-label">Page tools ▾</span>';
     b.setAttribute('aria-label', 'Page tools');
     b.setAttribute('aria-haspopup', 'menu');
     b.addEventListener('click', () => this.toggle(b));

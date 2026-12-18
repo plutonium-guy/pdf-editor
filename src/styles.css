@@ -128,7 +128,15 @@ button, input, select { font: inherit; color: inherit; }
 }
 .tool:hover { background: var(--bg-3); color: var(--fg); }
 .tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
-.tool.with-label span { font-size: 13px; }
+.tool-label { display: none; font-size: 13px; }
+.tool.with-label .tool-label { display: inline; }
+/* Wide screens: every tool's name under its icon. */
+@media (min-width: 1100px) {
+  :root { --toolbar-h: 54px; }
+  .tool { flex-direction: column; gap: 3px; height: 48px; min-width: 46px; padding: 0 6px; }
+  .tool .tool-label, .tool.with-label .tool-label { display: block; font-size: 11px; line-height: 1; }
+  .tool > .tool-label:only-child { font-size: 13px; }
+}
 .zoom-field {
   display: inline-flex; align-items: center; height: 28px; margin: 0 2px;
   border: 1px solid var(--border-2); border-radius: var(--radius-sm); background: var(--bg);
@@ -145,6 +153,37 @@ button, input, select { font: inherit; color: inherit; }
 .panel.collapsed { width: 0; opacity: 0; border: 0; padding: 0; overflow: hidden; }
 .app[data-state='empty'] .panel { display: none; }
 .panel-empty { padding: 8px 2px; }
+.phone-only { display: none; }
+
+/* ---------- Phones ---------- */
+@media (max-width: 720px) {
+  .app { grid-template-rows: auto var(--toolbar-h) 1fr var(--status-h); }
+  .topbar { flex-wrap: wrap; gap: 0 6px; padding: 0 6px 0 10px; }
+  .brand { flex: 1 1 0; height: var(--topbar-h); }
+  .topbar .tabs {
+    order: 3; flex: 1 0 100%; height: 40px; margin: 0 -6px 0 -10px; padding: 0 4px;
+    overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--border);
+  }
+  .topbar .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; padding: 0 11px; }
+  .topbar-actions { gap: 0; }
+  .topbar-actions .btn { padding: 0 9px; }
+  .topbar-actions .btn span { display: none; }
+  .topbar-actions .tool-sep { margin: 0 2px; }
+  .app[data-state='open'] .phone-only { display: inline-flex; }
+  /* The top bar's drawer buttons replace the desktop panel toggles. */
+  .tool[data-tool='toggle-left'], .tool[data-tool='toggle-right'] { display: none; }
+  .icon-btn[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
+  /* Drawers over the page; the page keeps the full width. */
+  .panel, .panel.collapsed {
+    position: absolute; top: 0; bottom: 0; z-index: 40; display: none; opacity: 1; overflow: auto;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); transition: none;
+  }
+  .panel.left, .panel.left.collapsed { left: 0; width: min(280px, 82vw); border-right: 1px solid var(--border); }
+  .panel.right, .panel.right.collapsed { right: 0; width: min(320px, 88vw); padding: 14px; border-left: 1px solid var(--border); }
+  .app[data-state='open'] .panel.open { display: block; }
+  .landing { font-size: 13.5px; }
+}
 .canvas-area { flex: 1; min-width: 0; position: relative; overflow: hidden; }
 
 .statusbar {
