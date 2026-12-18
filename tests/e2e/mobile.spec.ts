@@ -34,6 +34,29 @@ test('on a phone every tab can be reached', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Annotate' })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('on a phone the drawer buttons appear only once a document is open', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Show pages' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Show properties' })).toBeHidden();
+});
+
+test('on a phone the properties drawer scrolls even after the desktop toggle hid the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
+  await expect(page.getByTestId('page-0')).toHaveAttribute('data-rendered', 'true');
+  await page.getByRole('button', { name: 'Toggle properties panel' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The desktop panel toggles aren't offered on phones (the top bar has drawer buttons).
+  await expect(page.getByRole('button', { name: 'Toggle properties panel' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Toggle sidebar' })).toBeHidden();
+  await page.getByRole('button', { name: 'Show properties' }).click();
+  const right = page.getByRole('complementary', { name: 'Properties' });
+  await expect(right).toBeVisible();
+  expect(await right.evaluate((e) => getComputedStyle(e).overflowY)).toBe('auto');
+});
+
 test('on a phone the sidebar and properties open over the page from the top bar', async ({ page }) => {
   await openOnPhone(page);
   await page.getByRole('button', { name: 'Show pages' }).click();
@@ -59,6 +82,16 @@ test('wide screens label the tools; narrower ones show icons only', async ({ pag
   await expect(textBox.getByText('Text box')).toBeVisible();
   await page.setViewportSize({ width: 1000, height: 800 });
   await expect(textBox.getByText('Text box')).toBeHidden();
+});
+
+test('hand-built labelled tools (Forms tab) match the other tool labels', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.setInputFiles('input[type=file]', 'tests/fixtures/three-pages.pdf');
+  await page.getByRole('tab', { name: 'Forms' }).click();
+  const label = page.getByRole('toolbar').getByRole('button', { name: 'Add field' }).locator('.tool-label');
+  await expect(label).toBeVisible();
+  expect(await label.evaluate((e) => getComputedStyle(e).fontSize)).toBe('11px');
 });
 
 test('desktop keeps both panels open and no phone-only buttons', async ({ page }) => {

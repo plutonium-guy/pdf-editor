@@ -135,6 +135,7 @@ button, input, select { font: inherit; color: inherit; }
   :root { --toolbar-h: 54px; }
   .tool { flex-direction: column; gap: 3px; height: 48px; min-width: 46px; padding: 0 6px; }
   .tool .tool-label, .tool.with-label .tool-label { display: block; font-size: 11px; line-height: 1; }
+  .tool > .tool-label:only-child { font-size: 13px; }
 }
 .zoom-field {
   display: inline-flex; align-items: center; height: 28px; margin: 0 2px;
@@ -169,11 +170,13 @@ button, input, select { font: inherit; color: inherit; }
   .topbar-actions .btn { padding: 0 9px; }
   .topbar-actions .btn span { display: none; }
   .topbar-actions .tool-sep { margin: 0 2px; }
-  .phone-only { display: inline-flex; }
+  .app[data-state='open'] .phone-only { display: inline-flex; }
+  /* The top bar's drawer buttons replace the desktop panel toggles. */
+  .tool[data-tool='toggle-left'], .tool[data-tool='toggle-right'] { display: none; }
   .icon-btn[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
   /* Drawers over the page; the page keeps the full width. */
   .panel, .panel.collapsed {
-    position: absolute; top: 0; bottom: 0; z-index: 40; display: none; opacity: 1;
+    position: absolute; top: 0; bottom: 0; z-index: 40; display: none; opacity: 1; overflow: auto;
     box-shadow: 0 8px 28px rgb(0 0 0 / 0.18); transition: none;
   }
   .panel.left, .panel.left.collapsed { left: 0; width: min(280px, 82vw); border-right: 1px solid var(--border); }

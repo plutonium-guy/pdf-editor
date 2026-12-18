@@ -71,7 +71,7 @@ export class FormsTab {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tool with-label';
-    b.innerHTML = `${icon('plus')}<span>Add field</span>`;
+    b.innerHTML = `${icon('plus')}<span class="tool-label">Add field</span>`;
     b.setAttribute('aria-label', 'Add field');
     b.setAttribute('aria-haspopup', 'menu');
     b.addEventListener('click', () => this.toggleMenu(b));
@@ -124,7 +124,7 @@ export class FormsTab {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tool with-label';
-    b.innerHTML = `${icon('search')}<span>Detect fields</span>`;
+    b.innerHTML = `${icon('search')}<span class="tool-label">Detect fields</span>`;
     b.setAttribute('aria-label', 'Detect fields');
     b.title = 'Find blanks, boxes and checkboxes and turn them into fields';
     b.addEventListener('click', () => this.onDetect());
@@ -143,7 +143,7 @@ export class FormsTab {
     const hl = document.createElement('button');
     hl.type = 'button';
     hl.className = 'tool with-label';
-    hl.innerHTML = `${icon('highlight')}<span>Highlight fields</span>`;
+    hl.innerHTML = `${icon('highlight')}<span class="tool-label">Highlight fields</span>`;
     hl.setAttribute('aria-label', 'Highlight fields');
     hl.setAttribute('aria-pressed', String(this.highlight));
     hl.addEventListener('click', () => {
@@ -154,7 +154,7 @@ export class FormsTab {
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'tool with-label';
-    clear.innerHTML = `${icon('trash')}<span>Clear form</span>`;
+    clear.innerHTML = `${icon('trash')}<span class="tool-label">Clear form</span>`;
     clear.title = 'Empty text fields and untick checkboxes';
     clear.addEventListener('click', () => void this.clearForm());
     const flat = document.createElement('label');
@@ -169,7 +169,7 @@ export class FormsTab {
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'tool with-label';
-    editBtn.innerHTML = `${icon('cursor')}<span>Edit fields</span>`;
+    editBtn.innerHTML = `${icon('cursor')}<span class="tool-label">Edit fields</span>`;
     editBtn.setAttribute('aria-label', 'Edit fields');
     editBtn.setAttribute('aria-pressed', String(!!ed?.on));
     editBtn.addEventListener('click', () => ed?.toggle());

@@ -4,7 +4,7 @@
 1. Compress… freezes the page on large scans, and can run out of memory on phones.
 2. The bundled fonts are 6.1 MB gzip, and each one loads when it is first used.
 3. On a phone the editor is unusable: the side panels cover the document, the tabs overflow, and Open/Save are cut off.
-4. Pages render only after scrolling stops (120 ms debounce), so fast scrolling shows blank pages.
+4. Only one page past the view was prepared, so fast scrolling could show blank pages.
 
 The toolbar showing icons without labels, raised earlier under "make UI better", is folded into item 3.
 
@@ -34,7 +34,7 @@ The toolbar showing icons without labels, raised earlier under "make UI better",
 - Below that width it stays icon-only, with tooltips.
 
 **4. Render while scrolling.**
-- The 120 ms debounce becomes a throttle: rendering runs at most every 100 ms during a scroll.
+- Rendering already ran on every scroll frame (my first read of a 120 ms debounce was wrong), so only the window changes.
 - The prefetch window grows to 2 pages in the direction of the scroll.
 - Bitmaps are still released outside the window, so memory stays bounded.
 
