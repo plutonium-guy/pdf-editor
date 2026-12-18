@@ -49,7 +49,7 @@ export class PendingRenders {
 
 /**
  * Continuous / single / two-up page view. Page boxes are sized from page sizes up front so the
- * scrollbar is right before anything renders; only visible pages ± 1 hold bitmaps.
+ * scrollbar is right before anything renders; only visible pages ± 1 (± 2 ahead while scrolling) hold bitmaps.
  */
 export class Viewer {
   readonly el: HTMLElement;
@@ -338,6 +338,8 @@ export class Viewer {
     e.preventDefault();
   }
 
+  private lastScrollTop = 0;
+
   private scheduleRender(delay = 120): void {
     clearTimeout(this.renderTimer);
     this.renderTimer = window.setTimeout(() => this.renderVisible(), delay);
@@ -373,8 +375,12 @@ export class Viewer {
   private renderVisible(): void {
     if (!this.sizes.length) return;
     const [first, last] = this.visibleRange();
-    const lo = Math.max(0, first - 1);
-    const hi = Math.min(this.sizes.length - 1, last + 1);
+    // One page of slack each way, two ahead in the direction of the scroll.
+    const top = this.el.scrollTop;
+    const down = top >= this.lastScrollTop;
+    this.lastScrollTop = top;
+    const lo = Math.max(0, first - (down ? 1 : 2));
+    const hi = Math.min(this.sizes.length - 1, last + (down ? 2 : 1));
     const want = new Set<number>();
     for (let i = lo; i <= hi; i++) want.add(i);
     this.scheduler.cancelAllExcept(want);
