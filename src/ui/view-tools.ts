@@ -31,7 +31,7 @@ export function setupViewTools(app: App, viewer: Viewer, extra: { onSearch(): vo
 
   const layoutTools = { single: 'single', continuous: 'continuous', 'two-up': 'twoUp' } as const;
   const tools: ToolItem[] = [
-    { id: 'toggle-left', label: 'Toggle sidebar', icon: 'panelLeft', onSelect: () => app.leftPanel.classList.toggle('collapsed') },
+    { id: 'toggle-left', label: 'Toggle sidebar', short: 'Sidebar', icon: 'panelLeft', onSelect: () => app.leftPanel.classList.toggle('collapsed') },
     'separator',
     { id: 'fit-width', label: 'Fit width', icon: 'fitWidth', shortcut: '⌘0', onSelect: () => viewer.setZoom('fit-width') },
     { id: 'fit-page', label: 'Fit page', icon: 'fitPage', onSelect: () => viewer.setZoom('fit-page') },
@@ -39,16 +39,16 @@ export function setupViewTools(app: App, viewer: Viewer, extra: { onSearch(): vo
     { id: 'zoom', el: zoomWrap },
     { id: 'zoom-in', label: 'Zoom in', icon: 'zoomIn', shortcut: '⌘+', onSelect: () => viewer.zoomIn() },
     'separator',
-    { id: 'layout-single', label: 'Single page', icon: layoutTools.single, onSelect: () => viewer.setLayout('single') },
+    { id: 'layout-single', label: 'Single page', short: 'Single', icon: layoutTools.single, onSelect: () => viewer.setLayout('single') },
     { id: 'layout-continuous', label: 'Continuous', icon: layoutTools.continuous, onSelect: () => viewer.setLayout('continuous') },
     { id: 'layout-two-up', label: 'Two pages', icon: layoutTools['two-up'], onSelect: () => viewer.setLayout('two-up') },
     'separator',
-    { id: 'rotate-left', label: 'Rotate left', icon: 'rotateLeft', onSelect: () => viewer.rotateView(-90) },
-    { id: 'rotate-right', label: 'Rotate right', icon: 'rotateRight', onSelect: () => viewer.rotateView(90) },
+    { id: 'rotate-left', label: 'Rotate left', short: 'Rotate', icon: 'rotateLeft', onSelect: () => viewer.rotateView(-90) },
+    { id: 'rotate-right', label: 'Rotate right', short: 'Rotate', icon: 'rotateRight', onSelect: () => viewer.rotateView(90) },
     'separator',
     { id: 'search', label: 'Search', icon: 'search', shortcut: '⌘F', showLabel: true, onSelect: extra.onSearch },
-    { id: 'theme', label: 'Toggle dark mode', icon: 'moon', onSelect: toggleTheme },
-    { id: 'toggle-right', label: 'Toggle properties panel', icon: 'panelRight', onSelect: () => app.rightPanel.classList.toggle('collapsed') },
+    { id: 'theme', label: 'Toggle dark mode', short: 'Dark mode', icon: 'moon', onSelect: toggleTheme },
+    { id: 'toggle-right', label: 'Toggle properties panel', short: 'Properties', icon: 'panelRight', onSelect: () => app.rightPanel.classList.toggle('collapsed') },
   ];
   app.ribbon.setTools('view', tools);
   const syncLayout = () => {

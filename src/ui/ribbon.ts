@@ -9,6 +9,8 @@ export interface ToolDef {
   shortcut?: string;
   /** Shown with the icon; otherwise icon-only with tooltip. */
   showLabel?: boolean;
+  /** Label under the icon on wide screens, when `label` is too long for that. */
+  short?: string;
   onSelect(): void;
 }
 
@@ -129,7 +131,8 @@ export class Ribbon {
         const tip = t.shortcut ? `${t.label} (${t.shortcut})` : t.label;
         b.title = tip;
         b.setAttribute('aria-label', t.label);
-        b.innerHTML = icon(t.icon) + (t.showLabel ? `<span>${t.label}</span>` : '');
+        // Wide screens show every tool's name under its icon (see .tool-label in styles.css).
+        b.innerHTML = `${icon(t.icon)}<span class="tool-label" aria-hidden="true">${t.short ?? t.label}</span>`;
         b.addEventListener('click', () => t.onSelect());
         this.toolbarEl.append(b);
       }

@@ -77,6 +77,30 @@ export class App {
   /** Asked before saving; resolves false to cancel the save (set by the Redact tab). */
   beforeSave: (() => Promise<boolean>) | null = null;
 
+  /** Phones: the side panels are drawers over the page, opened from the top bar. */
+  private phonePanels(): void {
+    const pairs: [HTMLButtonElement, HTMLElement][] = [
+      [this.root.querySelector('[data-action=show-pages]')!, this.leftPanel],
+      [this.root.querySelector('[data-action=show-props]')!, this.rightPanel],
+    ];
+    const set = (panel: HTMLElement, open: boolean) => {
+      panel.classList.toggle('open', open);
+      pairs.find(([, p]) => p === panel)![0].setAttribute('aria-expanded', String(open));
+    };
+    for (const [btn, panel] of pairs) {
+      btn.addEventListener('click', () => {
+        const open = !panel.classList.contains('open');
+        for (const [, p] of pairs) set(p, false);
+        set(panel, open);
+      });
+    }
+    // Picking a page, or touching the document, closes the pages drawer.
+    this.leftPanel.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('.thumb, .outline a, .outline button, .search-result')) set(this.leftPanel, false);
+    });
+    this.canvasArea.addEventListener('pointerdown', () => set(this.leftPanel, false));
+  }
+
   constructor(mount: HTMLElement, private createEngine: () => Promise<Engine>) {
     this.root = document.createElement('div');
     this.root.className = 'app';
@@ -86,11 +110,13 @@ export class App {
         <div class="brand">${icon('file', 20)}<span class="doc-title" data-testid="doc-title">PDF Editor</span></div>
         <div class="tabs-slot"></div>
         <div class="topbar-actions">
+          <button class="icon-btn phone-only" type="button" data-action="show-pages" aria-label="Show pages" title="Pages" aria-expanded="false">${icon('panelLeft')}</button>
+          <button class="icon-btn phone-only" type="button" data-action="show-props" aria-label="Show properties" title="Properties" aria-expanded="false">${icon('panelRight')}</button>
           <button class="icon-btn" type="button" data-action="open" title="Open (⌘O)" aria-label="Open">${icon('open')}</button>
           <span class="tool-sep"></span>
           <button class="icon-btn" type="button" data-action="undo" title="Undo (⌘Z)" aria-label="Undo" disabled>${icon('undo')}</button>
           <button class="icon-btn" type="button" data-action="redo" title="Redo (⇧⌘Z)" aria-label="Redo" disabled>${icon('redo')}</button>
-          <button class="btn primary" type="button" data-action="save" title="Save (⌘S)" disabled>${icon('save')}<span>Save</span></button>
+          <button class="btn primary" type="button" data-action="save" title="Save (⌘S)" aria-label="Save" disabled>${icon('save')}<span>Save</span></button>
         </div>
       </header>
       <div class="toolbar-slot"></div>
@@ -117,6 +143,8 @@ export class App {
     this.history.onChange(() => this.syncHistory());
     this.history.onDrop((cmd) => cmd.dispose?.());
     this.syncHistory();
+
+    this.phonePanels();
 
     this.dropzone = createDropzone((files) => void this.openFiles(files));
     this.canvasArea.append(this.dropzone.el);
