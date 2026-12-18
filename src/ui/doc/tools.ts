@@ -11,7 +11,8 @@ import { formDialog } from '../pages/page-tools';
 import { exportImages, exportText } from './export';
 import { zipStore } from '../pages/zip';
 import { compressArgs, protectArgs, unlockArgs, type Protection } from '../../edit/qpdf-args';
-import { compressImages, LEVELS } from '../../edit/compress-images';
+import { LEVELS } from '../../edit/compress-images';
+import { runCompressImages } from '../../edit/compress-run';
 import type { FontLibrary } from '../../edit/fonts';
 import { openStampDialog, type StampMode } from './stamp-dialog';
 import type { ObjectEdits, PdfLib } from '../../edit/objects';
@@ -268,10 +269,9 @@ export class DocTools {
         let input = bytes;
         let images = 0;
         let imageNote = '';
-        if (level && !doc.info.encrypted && this.objects) {
+        if (level && !doc.info.encrypted) {
           try {
-            const lib = await this.objects.load();
-            const r = await compressImages(lib, bytes, level, (done, total) => {
+            const r = await runCompressImages(bytes, level, (done, total) => {
               if (total > 1 && done < total) showToast(`Compressing images… ${done + 1} of ${total}`);
             });
             input = r.bytes;
